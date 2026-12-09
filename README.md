@@ -14,11 +14,12 @@ Eine Protokoll-App für Begehungen und Mängellisten: Protokolle anlegen, Punkte
 |---|---|
 | `index.html` | Oberfläche |
 | `app.js` | Programmlogik (Protokolle, Einträge, Fotos, Export/Import) |
+| `export.js` | PDF-Erstellung und Excel-Export/-Import |
 | `style.css` | Gestaltung, Daumen-Bedienung, Druckansicht A4 |
 | `sw.js` | Service Worker (Offline-Betrieb) |
 | `manifest.webmanifest` | App-Name und Symbol für den Home-Bildschirm |
 | `icons/` | App-Symbole |
-| `vendor/` | Pico.css 2.1.1, Alpine.js 3.17.6, Dexie.js 4.4.7 (lokal, keine Internetverbindung nötig) |
+| `vendor/` | Pico.css 2.1.1, Alpine.js 3.17.6, Dexie.js 4.4.7, jsPDF 4.2.1, ExcelJS 4.4.0 (lokal, keine Internetverbindung nötig) |
 
 ---
 
@@ -74,20 +75,26 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 
 ### Bericht / PDF
 
-Im Protokoll unten **Bericht** → **Drucken / als PDF sichern**. Der Bericht verwendet die aktuelle Sortierung und den Filter (z. B. „nur offene“ für eine Mängelliste).
+Im Protokoll unten **Bericht**. Der Bericht verwendet die aktuelle Sortierung und den Filter (z. B. „nur offene“ für eine Mängelliste).
 
-* **Am Mac (Safari):** Drucken-Dialog → unten links **„PDF“ → „Als PDF sichern“**. Für ein sauberes Ergebnis „Hintergründe drucken“ aktivieren (unter „Details einblenden“), damit die Status-Markierungen farbig erscheinen.
-* **Am iPhone:** Drucken-Dialog → oben auf das **Teilen-Symbol** → „In Dateien sichern“ oder per AirDrop an den Mac.
+* **PDF erstellen** erzeugt direkt eine fertige PDF-Datei (A4, Foto links neben der Beschreibung, Seitenzahlen). Danach **Teilen** → AirDrop, Mail, „In Dateien sichern“ – oder **Herunterladen**.
+* **Drucken** öffnet den normalen Druckdialog (z. B. für einen Drucker im Büro).
+* Auch erreichbar über „Weitere Funktionen“ → „Als PDF teilen“.
 
-### Sicherung (Export/Import)
+### Excel (.xlsx) – Export und Import
 
-Startseite → ganz unten **„Sicherung exportieren / importieren“**.
+* **Exportieren:** Startseite → ganz unten **„Export / Import“** → **Alle Protokolle als Excel**. Oder im Protokoll unter „Weitere Funktionen“ → **Als Excel-Datei exportieren** (nur dieses Protokoll).
+  Jedes Protokoll wird ein Tabellenblatt: Kopfdaten oben, darunter eine Zeile pro Punkt mit Nr., Titel, Ort, Beschreibung, Status, Datum und bis zu 3 Fotos.
+* **Importieren:** „Export / Import“ → **Datei auswählen** → die .xlsx-Datei. Fotos, Status und Datum werden übernommen. Ein Protokoll, das schon in der App ist, wird durch den Stand aus der Datei ersetzt (Erkennung über die Zeile „Kennung“ – bitte nicht löschen); alle anderen Protokolle bleiben unverändert.
+* Sie können die Datei am Mac in Excel oder Numbers bearbeiten (z. B. Texte korrigieren, Punkte ergänzen, Status auf „erledigt“ setzen) und wieder einlesen. Neue Zeilen bekommen automatisch eine Kennung.
+* **Eigene Listen:** Auch selbst angelegte Excel-Tabellen lassen sich einlesen: Kopfzeile mit „Nr.“ in Spalte A und „Titel“, optional „Ort“, „Beschreibung“, „Status“ (offen/erledigt). Jedes Tabellenblatt wird ein Protokoll.
+* PDF-Dateien können nicht eingelesen werden – zum Zurückholen immer die Excel-Datei verwenden.
 
-* **Sicherung aller Protokolle erstellen** → **Teilen (AirDrop, Dateien …)** – z. B. per AirDrop an den Mac oder „In Dateien sichern“ (iCloud Drive).
-* **Importieren:** Sicherungsdatei auswählen. Neue Protokolle werden ergänzt; ein Protokoll, das schon vorhanden ist, wird durch den Stand der Datei ersetzt. Andere Protokolle bleiben unberührt.
-* So übertragen Sie Protokolle auch auf ein zweites Gerät oder einen Kollegen.
+### Komplett-Sicherung (JSON)
 
-> **Bitte regelmäßig sichern.** Die Daten liegen nur auf dem iPhone. Wird die App vom Home-Bildschirm gelöscht oder das iPhone zurückgesetzt, sind sie weg. Eine Sicherungsdatei mit vielen Fotos ist etwa 0,3–0,5 MB pro Foto groß.
+Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Sicherung aller Daten, z. B. für den Umzug auf ein neues iPhone. Wird über denselben Knopf „Datei auswählen“ wieder eingelesen.
+
+> **Bitte regelmäßig sichern** (Excel oder JSON). Die Daten liegen nur auf dem iPhone. Wird die App vom Home-Bildschirm gelöscht oder das iPhone zurückgesetzt, sind sie weg. Pro Foto kommen etwa 0,2–0,5 MB zur Dateigröße hinzu.
 
 ---
 
@@ -95,7 +102,7 @@ Startseite → ganz unten **„Sicherung exportieren / importieren“**.
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v1';` hochzählen (`'v2'`, `'v3'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v2';` hochzählen (`'v3'`, `'v4'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 
@@ -111,4 +118,4 @@ Dann <http://localhost:8000> in Safari öffnen.
 
 ## Technik
 
-Reines HTML/CSS/JavaScript. Pico.css (Gestaltung), Alpine.js (Oberfläche), Dexie.js (IndexedDB). Fotos werden als JPEG-Blobs in IndexedDB gespeichert. Die Sicherungsdatei ist JSON (`"app": "baustellen-protokoll"`, Version 1) mit den Fotos als Base64-Daten-URLs. Keine Server-, Cloud- oder KI-Funktionen.
+Reines HTML/CSS/JavaScript. Pico.css (Gestaltung), Alpine.js (Oberfläche), Dexie.js (IndexedDB), jsPDF (PDF), ExcelJS (Excel). jsPDF und ExcelJS werden erst beim ersten Export geladen. Fotos werden als JPEG-Blobs in IndexedDB gespeichert. Die Sicherungsdatei ist JSON (`"app": "baustellen-protokoll"`, Version 1) mit den Fotos als Base64-Daten-URLs. Keine Server-, Cloud- oder KI-Funktionen.

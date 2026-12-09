@@ -1,16 +1,19 @@
 /* Service Worker: hält alle App-Dateien offline vor.
    Nach jeder Änderung an den App-Dateien VERSION erhöhen, damit die Geräte die neue Fassung laden. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'baustellen-protokoll-' + VERSION;
 const DATEIEN = [
   './',
   './index.html',
   './app.js',
+  './export.js',
   './style.css',
   './manifest.webmanifest',
   './vendor/pico.min.css',
   './vendor/alpine.min.js',
   './vendor/dexie.min.js',
+  './vendor/jspdf.umd.min.js',
+  './vendor/exceljs.min.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png'

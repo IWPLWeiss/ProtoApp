@@ -85,7 +85,7 @@ function dataUrlZuBlob(dataUrl) {
 
 /* Nicht-reaktiver Speicher: Blobs dürfen nicht in Alpine-Proxys landen */
 const blobSpeicher = new Map();   // objectURL -> Blob
-let sicherungsDatei = null;       // zuletzt erstellte Export-Datei (File)
+let fertigeDatei = null;          // zuletzt erstellte Export-Datei (File)
 
 /* ---------- Alpine-Komponente ---------- */
 document.addEventListener('alpine:init', () => {
@@ -104,7 +104,8 @@ document.addEventListener('alpine:init', () => {
     speichert: false,
     meldung: '',
     meldungTimer: null,
-    sicherung: null,          // { name, groesse, anzahl }
+    datei: null,              // { name, groesse, info } der fertigen Export-Datei
+    arbeitet: '',             // Text während Export/Import läuft
     MAX_FOTOS,
 
     async init() {
@@ -128,10 +129,7 @@ document.addEventListener('alpine:init', () => {
       try {
         if (teile.length === 0) { await this.ladeProtokolle(); this.ansicht = 'liste'; return; }
         if (teile[0] === 'neu') { this.neuesProtokollForm(); return; }
-        if (teile[0].startsWith('sicherung')) {
-          if (!teile[0].includes('behalten')) { this.sicherung = null; sicherungsDatei = null; }
-          this.ansicht = 'sicherung'; return;
-        }
+        if (teile[0] === 'sicherung') { this.ansicht = 'sicherung'; return; }
         if (teile[0] === 'p') {
           const pid = Number(teile[1]);
           const p = await db.protokolle.get(pid);
@@ -210,10 +208,8 @@ document.addEventListener('alpine:init', () => {
       this.fotoUrls = urls;
       this.eintraege = liste;
     },
-    get sichtbareEintraege() {
-      let l = [...this.eintraege];
-      if (this.filter === 'offen') l = l.filter(e => e.status !== 'erledigt');
-      if (this.filter === 'erledigt') l = l.filter(e => e.status === 'erledigt');
+    sortiert(liste) {
+      const l = [...liste];
       const s = this.sortierung;
       if (s === 'manuell') l.sort((a, b) => a.sort - b.sort || a.nr - b.nr);
       else if (s === 'nr') l.sort((a, b) => a.nr - b.nr);
@@ -221,6 +217,12 @@ document.addEventListener('alpine:init', () => {
       else if (s === 'neueste') l.sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || b.nr - a.nr);
       else if (s === 'ort') l.sort((a, b) => (a.ort || '').localeCompare(b.ort || '', 'de') || a.nr - b.nr);
       return l;
+    },
+    get sichtbareEintraege() {
+      let l = this.eintraege;
+      if (this.filter === 'offen') l = l.filter(e => e.status !== 'erledigt');
+      if (this.filter === 'erledigt') l = l.filter(e => e.status === 'erledigt');
+      return this.sortiert(l);
     },
     get anzahlOffen() { return this.eintraege.filter(e => e.status !== 'erledigt').length; },
     get bekannteOrte() { return [...new Set(this.eintraege.map(e => e.ort).filter(Boolean))].sort(); },
@@ -368,123 +370,177 @@ document.addEventListener('alpine:init', () => {
       return this.filter === 'offen' ? 'nur offene Punkte' : this.filter === 'erledigt' ? 'nur erledigte Punkte' : '';
     },
 
-    /* ---------- Sicherung: Export ---------- */
-    async sicherungErstellen(nurProtokollId) {
-      this.sicherung = null; sicherungsDatei = null;
-      this.speichert = true;
+    /* ---------- Export: gemeinsame Bereitstellung ---------- */
+    dateiBereitstellen(blob, name, info) {
+      fertigeDatei = new File([blob], name, { type: blob.type });
+      const mb = fertigeDatei.size / 1024 / 1024;
+      this.datei = { name, info, groesse: mb < 0.1 ? Math.max(1, Math.round(fertigeDatei.size / 1024)) + ' KB' : mb.toFixed(1).replace('.', ',') + ' MB' };
+    },
+    dateiSchliessen() { this.datei = null; fertigeDatei = null; },
+    async exportStarten(art, nurAktuelles) {
+      if (this.arbeitet) return;
+      this.dateiSchliessen();
+      this.arbeitet = art === 'pdf' ? 'PDF wird erstellt …' : art === 'excel' ? 'Excel-Datei wird erstellt …' : 'Sicherung wird erstellt …';
       try {
-        let protokolle = await db.protokolle.toArray();
-        if (nurProtokollId) protokolle = protokolle.filter(p => p.id === nurProtokollId);
-        const aus = [];
-        let fotoAnzahl = 0;
-        for (const p of protokolle) {
-          const eintraege = await db.eintraege.where('protokollId').equals(p.id).toArray();
-          const eaus = [];
-          for (const e of eintraege) {
-            const fotos = [];
-            for (const b of e.fotos || []) { fotos.push(await blobZuDataUrl(b)); fotoAnzahl++; }
-            const { id, protokollId, ...rest } = e;
-            eaus.push({ ...rest, fotos });
+        const zusatzName = nurAktuelles && this.aktuell ? dateinameSicher(this.aktuell.titel) + '-' : '';
+        if (art === 'pdf') {
+          const reihenfolge = this.sichtbareEintraege.map(e => e.id);
+          const eintraege = await this.eintraegeMitFotos(this.aktuell.id, reihenfolge);
+          const blob = await protokollAlsPdf(this.aktuell, eintraege, this.filterText);
+          this.dateiBereitstellen(blob, `protokoll-${zusatzName}${heuteISO()}.pdf`, `${eintraege.length} Punkte, ${eintraege.reduce((s, e) => s + e.fotos.length, 0)} Fotos`);
+        } else {
+          let protokolle = await db.protokolle.toArray();
+          if (nurAktuelles) protokolle = protokolle.filter(p => p.id === this.aktuell.id);
+          protokolle.sort((a, b) => (a.datum || '').localeCompare(b.datum || '') || a.id - b.id);
+          const liste = [];
+          for (const p of protokolle) {
+            const reihenfolge = nurAktuelles ? this.sortiert(this.eintraege).map(e => e.id) : null;
+            liste.push({ p, eintraege: await this.eintraegeMitFotos(p.id, reihenfolge) });
           }
-          const { id, anzahl, offen, ...prest } = p;
-          aus.push({ ...prest, eintraege: eaus });
+          const fotoAnzahl = liste.reduce((s, x) => s + x.eintraege.reduce((t, e) => t + e.fotos.length, 0), 0);
+          const info = `${liste.length} Protokoll(e), ${liste.reduce((s, x) => s + x.eintraege.length, 0)} Punkte, ${fotoAnzahl} Fotos`;
+          if (art === 'excel') {
+            const blob = await protokolleAlsExcel(liste);
+            this.dateiBereitstellen(blob, (nurAktuelles ? `protokoll-${zusatzName}` : 'protokolle-') + heuteISO() + '.xlsx', info);
+          } else {
+            const blob = await this.alsJson(liste);
+            this.dateiBereitstellen(blob, (nurAktuelles ? `sicherung-${zusatzName}` : 'baustellen-protokoll-sicherung-') + heuteISO() + '.json', info);
+          }
         }
-        const daten = { app: APP_KENNUNG, version: EXPORT_VERSION, exportiert: new Date().toISOString(), protokolle: aus };
-        const json = JSON.stringify(daten);
-        const name = nurProtokollId && protokolle[0]
-          ? `protokoll-${dateinameSicher(protokolle[0].titel)}-${heuteISO()}.json`
-          : `baustellen-protokoll-sicherung-${heuteISO()}.json`;
-        sicherungsDatei = new File([json], name, { type: 'application/json' });
-        this.sicherung = { name, groesse: (sicherungsDatei.size / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB', anzahl: aus.length, fotos: fotoAnzahl };
       } catch (e) {
         console.error(e);
-        this.toast('Sicherung fehlgeschlagen: ' + e.message);
+        this.toast('Export fehlgeschlagen: ' + e.message);
       } finally {
-        this.speichert = false;
+        this.arbeitet = '';
       }
+    },
+    /* Einträge inkl. Foto-Blobs, optional in vorgegebener Reihenfolge (nur diese IDs) */
+    async eintraegeMitFotos(protokollId, reihenfolge) {
+      const alle = await db.eintraege.where('protokollId').equals(protokollId).toArray();
+      if (reihenfolge) {
+        const nachId = new Map(alle.map(e => [e.id, e]));
+        return reihenfolge.map(id => nachId.get(id)).filter(Boolean).map(e => ({ ...e, fotos: e.fotos || [] }));
+      }
+      return alle.sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.nr - b.nr).map(e => ({ ...e, fotos: e.fotos || [] }));
+    },
+    async alsJson(liste) {
+      const aus = [];
+      for (const { p, eintraege } of liste) {
+        const eaus = [];
+        for (const e of eintraege) {
+          const fotos = [];
+          for (const b of e.fotos) fotos.push(await blobZuDataUrl(b));
+          const { id, protokollId, ...rest } = e;
+          eaus.push({ ...rest, fotos });
+        }
+        const { id, anzahl, offen, ...prest } = p;
+        aus.push({ ...prest, eintraege: eaus });
+      }
+      const daten = { app: APP_KENNUNG, version: EXPORT_VERSION, exportiert: new Date().toISOString(), protokolle: aus };
+      return new Blob([JSON.stringify(daten)], { type: 'application/json' });
     },
     get kannTeilen() {
-      try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 't.json', { type: 'application/json' })] })); }
+      try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 't.pdf', { type: 'application/pdf' })] })); }
       catch (e) { return false; }
     },
-    async sicherungTeilen() {
-      if (!sicherungsDatei) return;
+    async dateiTeilen() {
+      if (!fertigeDatei) return;
       try {
-        await navigator.share({ files: [sicherungsDatei], title: sicherungsDatei.name });
+        await navigator.share({ files: [fertigeDatei], title: fertigeDatei.name });
       } catch (e) {
-        if (e.name !== 'AbortError') { this.toast('Teilen nicht möglich – Datei wird heruntergeladen.'); this.sicherungHerunterladen(); }
+        if (e.name !== 'AbortError') { this.toast('Teilen nicht möglich – Datei wird heruntergeladen.'); this.dateiHerunterladen(); }
       }
     },
-    sicherungHerunterladen() {
-      if (!sicherungsDatei) return;
+    dateiHerunterladen() {
+      if (!fertigeDatei) return;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(sicherungsDatei);
-      a.download = sicherungsDatei.name;
+      a.href = URL.createObjectURL(fertigeDatei);
+      a.download = fertigeDatei.name;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     },
 
-    /* ---------- Sicherung: Import ---------- */
-    async sicherungImportieren(ev) {
+    /* ---------- Import (Excel oder JSON-Sicherung) ---------- */
+    async dateiImportieren(ev) {
       const datei = ev.target.files && ev.target.files[0];
       ev.target.value = '';
       if (!datei) return;
-      this.speichert = true;
+      this.arbeitet = 'Datei wird gelesen …';
       try {
-        let daten;
-        try { daten = JSON.parse(await datei.text()); }
-        catch (e) { throw new Error('Die Datei ist keine gültige Sicherungsdatei (kein JSON).'); }
-        if (!daten || daten.app !== APP_KENNUNG || !Array.isArray(daten.protokolle)) throw new Error('Die Datei ist keine Sicherung dieser App.');
-        if (daten.version > EXPORT_VERSION) throw new Error('Die Sicherung stammt aus einer neueren App-Version.');
-
-        let ersetzt = 0;
-        for (const p of daten.protokolle) {
-          if (p.uid && await db.protokolle.where('uid').equals(p.uid).count()) ersetzt++;
+        const puffer = await datei.arrayBuffer();
+        const kopf = new Uint8Array(puffer.slice(0, 4));
+        const istZip = kopf[0] === 0x50 && kopf[1] === 0x4b; // "PK" = xlsx
+        let protokolle;
+        if (istZip) {
+          protokolle = await excelLesen(puffer);
+          if (!protokolle.length) throw new Error('In der Excel-Datei wurde keine Tabelle mit den Spalten „Nr.“ und „Titel“ gefunden.');
+        } else if (/\.pdf$/i.test(datei.name) || (kopf[0] === 0x25 && kopf[1] === 0x50)) {
+          throw new Error('PDF-Dateien können nicht eingelesen werden. Bitte die Excel-Datei (.xlsx) verwenden.');
+        } else {
+          let daten;
+          try { daten = JSON.parse(new TextDecoder().decode(puffer)); }
+          catch (e) { throw new Error('Die Datei ist weder eine Excel-Datei noch eine Sicherung dieser App.'); }
+          if (!daten || daten.app !== APP_KENNUNG || !Array.isArray(daten.protokolle)) throw new Error('Die Datei ist keine Sicherung dieser App.');
+          if (daten.version > EXPORT_VERSION) throw new Error('Die Sicherung stammt aus einer neueren App-Version.');
+          protokolle = daten.protokolle.map(p => ({
+            ...p,
+            eintraege: (p.eintraege || []).map(e => ({ ...e, fotos: (e.fotos || []).slice(0, MAX_FOTOS).map(dataUrlZuBlob) }))
+          }));
         }
-        const neu = daten.protokolle.length - ersetzt;
-        const frage = `${daten.protokolle.length} Protokoll(e) importieren?\n\n` +
-          `• ${neu} neu\n• ${ersetzt} vorhanden – werden durch den Stand aus der Datei ersetzt\n\nAndere Protokolle bleiben unverändert.`;
-        if (!confirm(frage)) return;
-
-        // Fotos vor der Transaktion umwandeln
-        const vorbereitet = daten.protokolle.map(p => ({
-          ...p,
-          uid: p.uid || neueUid(),
-          eintraege: (p.eintraege || []).map(e => ({
-            ...e,
-            uid: e.uid || neueUid(),
-            fotos: (e.fotos || []).slice(0, MAX_FOTOS).map(dataUrlZuBlob)
-          }))
-        }));
-
-        await db.transaction('rw', db.protokolle, db.eintraege, async () => {
-          for (const p of vorbereitet) {
-            const vorhanden = await db.protokolle.where('uid').equals(p.uid).first();
-            if (vorhanden) {
-              await db.eintraege.where('protokollId').equals(vorhanden.id).delete();
-              await db.protokolle.delete(vorhanden.id);
-            }
-            const { eintraege, id, ...pdaten } = p;
-            const pid = await db.protokolle.add(pdaten);
-            for (const e of eintraege) {
-              const { id: _eid, protokollId: _p, ...edaten } = e;
-              // uid kann (bei Kopien) schon in einem anderen Protokoll existieren
-              if (await db.eintraege.where('uid').equals(edaten.uid).count()) edaten.uid = neueUid();
-              await db.eintraege.add({ ...edaten, protokollId: pid });
-            }
-          }
-        });
-        this.toast(`Import abgeschlossen: ${vorbereitet.length} Protokoll(e).`);
-        this.gehe('#/');
-        await this.ladeProtokolle();
+        this.arbeitet = '';
+        await this.protokolleUebernehmen(protokolle);
       } catch (e) {
         console.error(e);
         this.toast(e.message);
       } finally {
-        this.speichert = false;
+        this.arbeitet = '';
       }
+    },
+    async protokolleUebernehmen(protokolle) {
+      let ersetzt = 0;
+      for (const p of protokolle) {
+        if (p.uid && await db.protokolle.where('uid').equals(p.uid).count()) ersetzt++;
+      }
+      const neu = protokolle.length - ersetzt;
+      const punkte = protokolle.reduce((s, p) => s + p.eintraege.length, 0);
+      const fotos = protokolle.reduce((s, p) => s + p.eintraege.reduce((t, e) => t + e.fotos.length, 0), 0);
+      const frage = `${protokolle.length} Protokoll(e) mit ${punkte} Punkten und ${fotos} Fotos importieren?\n\n` +
+        `• ${neu} neu\n• ${ersetzt} vorhanden – werden durch den Stand aus der Datei ersetzt\n\nAndere Protokolle bleiben unverändert.`;
+      if (!confirm(frage)) return;
+
+      const vorbereitet = protokolle.map(p => ({
+        ...p,
+        uid: p.uid || neueUid(),
+        eintraege: p.eintraege.map((e, k) => ({
+          ...e,
+          uid: e.uid || neueUid(),
+          sort: e.sort || k + 1,
+          status: e.status === 'erledigt' ? 'erledigt' : 'offen',
+          fotos: e.fotos.slice(0, MAX_FOTOS)
+        }))
+      }));
+      await db.transaction('rw', db.protokolle, db.eintraege, async () => {
+        for (const p of vorbereitet) {
+          const vorhanden = await db.protokolle.where('uid').equals(p.uid).first();
+          if (vorhanden) {
+            await db.eintraege.where('protokollId').equals(vorhanden.id).delete();
+            await db.protokolle.delete(vorhanden.id);
+          }
+          const { eintraege, id, anzahl, offen, ...pdaten } = p;
+          if (!pdaten.erstellt) pdaten.erstellt = new Date().toISOString();
+          const pid = await db.protokolle.add(pdaten);
+          for (const e of eintraege) {
+            const { id: _eid, protokollId: _p, ...edaten } = e;
+            if (await db.eintraege.where('uid').equals(edaten.uid).count()) edaten.uid = neueUid();
+            await db.eintraege.add({ ...edaten, protokollId: pid });
+          }
+        }
+      });
+      this.toast(`Import abgeschlossen: ${vorbereitet.length} Protokoll(e).`);
+      if (location.hash === '#/' || location.hash === '') await this.ladeProtokolle();
+      else this.gehe('#/');
     },
 
     /* ---------- Anzeige-Helfer ---------- */

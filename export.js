@@ -1,0 +1,372 @@
+/* Baustellen-Protokoll – PDF- und Excel-Export/Import.
+   Die großen Bibliotheken (jsPDF, ExcelJS) werden erst beim ersten Gebrauch geladen. */
+'use strict';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+const geladeneSkripte = {};
+function ladeSkript(src) {
+  if (!geladeneSkripte[src]) {
+    geladeneSkripte[src] = new Promise((ok, fehler) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = ok;
+      s.onerror = () => { delete geladeneSkripte[src]; fehler(new Error('Bibliothek konnte nicht geladen werden: ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  return geladeneSkripte[src];
+}
+
+async function bildMasse(blob) {
+  if (window.createImageBitmap) {
+    const bm = await createImageBitmap(blob);
+    const r = { w: bm.width, h: bm.height };
+    bm.close && bm.close();
+    return r;
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = f; i.src = url; });
+    return { w: img.naturalWidth, h: img.naturalHeight };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/* Foto für das PDF auf max. 1200 px verkleinern (kleinere Datei) */
+async function pdfBild(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => f(new Error('Foto nicht lesbar')); i.src = url; });
+    const faktor = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * faktor), h = Math.round(img.naturalHeight * faktor);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.8));
+    c.width = c.height = 0;
+    return { data: new Uint8Array(await b.arrayBuffer()), w, h };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function einpassen(w, h, maxW, maxH) {
+  const f = Math.min(maxW / w, maxH / h);
+  return { w: w * f, h: h * f };
+}
+
+/* ================= PDF ================= */
+/* p: Protokoll, eintraege: [{...eintrag, fotos: [Blob]}] in der gewünschten Reihenfolge */
+async function protokollAlsPdf(p, eintraege, zusatz) {
+  await ladeSkript('vendor/jspdf.umd.min.js');
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const RAND = 15, BREITE = 210 - 2 * RAND, UNTEN = 297 - 18;
+  const FOTO_B = 78, ABSTAND = 6;
+  const GRAU = [90, 90, 90], ROT = [179, 38, 30], GRUEN = [30, 122, 52];
+  let y = RAND;
+
+  // Kopf
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(0);
+  const titelZeilen = doc.splitTextToSize(p.titel || 'Protokoll', BREITE);
+  doc.text(titelZeilen, RAND, y + 6);
+  y += 6 + titelZeilen.length * 7;
+  const offen = eintraege.filter(e => e.status !== 'erledigt').length;
+  const kopf = [
+    ['Datum', datumDE(p.datum)],
+    ['Ort / Projekt', p.ort || ''],
+    ['Punkte', `${eintraege.length} (davon ${offen} offen)${zusatz ? ' – ' + zusatz : ''}`],
+    ['Stand', datumZeitDE(new Date().toISOString())]
+  ].filter(z => z[1]);
+  doc.setFontSize(9.5);
+  for (const [k, v] of kopf) {
+    doc.setFont('helvetica', 'bold'); doc.text(k, RAND, y);
+    doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(v, BREITE - 30)[0], RAND + 30, y);
+    y += 5;
+  }
+  doc.setLineWidth(0.5); doc.setDrawColor(0);
+  doc.line(RAND, y, 210 - RAND, y);
+  y += 6;
+
+  if (!eintraege.length) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+    doc.text('Keine Einträge.', RAND, y + 4);
+  }
+
+  for (const e of eintraege) {
+    const fotos = [];
+    for (const b of (e.fotos || []).slice(0, 3)) fotos.push(await pdfBild(b));
+
+    // Fotos anordnen: erstes groß, weitere klein nebeneinander darunter
+    const plaetze = [];
+    let fotoH = 0;
+    if (fotos.length) {
+      const g = einpassen(fotos[0].w, fotos[0].h, FOTO_B, 62);
+      plaetze.push({ ...g, dx: 0, dy: 0 });
+      fotoH = g.h;
+      if (fotos.length > 1) {
+        const kb = (FOTO_B - 2) / 2;
+        let dx = 0, maxH = 0;
+        for (const f of fotos.slice(1)) {
+          const k = einpassen(f.w, f.h, kb, 32);
+          plaetze.push({ ...k, dx, dy: fotoH + 2 });
+          dx += kb + 2; maxH = Math.max(maxH, k.h);
+        }
+        fotoH += 2 + maxH;
+      }
+    }
+
+    const tx = fotos.length ? RAND + FOTO_B + ABSTAND : RAND;
+    const tb = 210 - RAND - tx;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
+    const tZeilen = doc.splitTextToSize(`${e.nr}. ${e.titel || ''}`, tb);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    const meta = [e.ort ? 'Ort: ' + e.ort : '', 'Erfasst: ' + datumDE(e.datum), e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
+      .filter(Boolean).join('   ');
+    const mZeilen = doc.splitTextToSize(meta, tb);
+    doc.setFontSize(10);
+    const bZeilen = e.beschreibung ? doc.splitTextToSize(e.beschreibung, tb) : [];
+    const textH = tZeilen.length * 5 + 4.5 + mZeilen.length * 3.8 + 1.5 + bZeilen.length * 4.6;
+    const hoehe = Math.max(fotoH, textH) + 6;
+
+    // Seitenumbruch, wenn der Punkt nicht mehr passt (sehr lange Texte laufen auf der nächsten Seite weiter)
+    if (y + Math.min(hoehe, UNTEN - RAND) > UNTEN && y > RAND + 1) { doc.addPage(); y = RAND; }
+    const start = y + 3;
+
+    plaetze.forEach((pl, i) => doc.addImage(fotos[i].data, 'JPEG', RAND + pl.dx, start + pl.dy, pl.w, pl.h, undefined, 'FAST'));
+    let fotoEnde = start + fotoH;
+
+    let ty = start + 4;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(0);
+    for (const z of tZeilen) { doc.text(z, tx, ty); ty += 5; }
+    // Status
+    doc.setFontSize(8.5);
+    const erledigt = e.status === 'erledigt';
+    doc.setTextColor(...(erledigt ? GRUEN : ROT));
+    doc.text(erledigt ? 'ERLEDIGT' : 'OFFEN', tx, ty);
+    ty += 4.5 - 0.7;
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(...GRAU);
+    for (const z of mZeilen) { doc.text(z, tx, ty); ty += 3.8; }
+    ty += 1.5;
+    doc.setFontSize(10); doc.setTextColor(0);
+    for (const z of bZeilen) {
+      if (ty > UNTEN) { doc.addPage(); ty = RAND + 4; fotoEnde = 0; }
+      doc.text(z, tx, ty); ty += 4.6;
+    }
+    y = Math.max(fotoEnde, ty - 3) + 4;
+    doc.setLineWidth(0.2); doc.setDrawColor(180);
+    doc.line(RAND, y, 210 - RAND, y);
+    y += 2;
+  }
+
+  // Fußzeile
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120);
+    doc.text(doc.splitTextToSize(p.titel || '', 120)[0], RAND, 297 - 9);
+    doc.text(`Seite ${i} von ${n}`, 210 - RAND, 297 - 9, { align: 'right' });
+  }
+  return doc.output('blob');
+}
+
+/* ================= Excel ================= */
+const SPALTEN = ['Nr.', 'Titel', 'Ort', 'Beschreibung', 'Status', 'Erfasst', 'Erledigt am', 'Foto 1', 'Foto 2', 'Foto 3', 'Kennung'];
+const KOPFZEILE = 6;
+
+/* Excel speichert Datum ohne Zeitzone: lokale Uhrzeit als "UTC" ablegen, damit Excel sie unverändert zeigt */
+function alsExcelDatum(iso, mitZeit) {
+  if (!iso) return null;
+  if (iso.length === 10) { const [j, m, t] = iso.split('-').map(Number); return new Date(Date.UTC(j, m - 1, t)); }
+  const d = new Date(iso);
+  return mitZeit
+    ? new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()))
+    : new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+}
+function ausExcelDatum(v, nurTag) {
+  if (v === null || v === undefined || v === '') return null;
+  let d = null;
+  if (v instanceof Date) {
+    d = nurTag ? null : new Date(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate(), v.getUTCHours(), v.getUTCMinutes());
+    if (nurTag) return `${v.getUTCFullYear()}-${String(v.getUTCMonth() + 1).padStart(2, '0')}-${String(v.getUTCDate()).padStart(2, '0')}`;
+  } else if (typeof v === 'number') {
+    const ms = Math.round((v - 25569) * 86400000); // Excel-Seriennummer
+    return ausExcelDatum(new Date(ms), nurTag);
+  } else {
+    const s = String(v).trim();
+    let m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?:,?\s+(\d{1,2}):(\d{2}))?/);
+    if (m) {
+      const j = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+      d = new Date(j, m[2] - 1, m[1], m[4] || 12, m[5] || 0);
+    } else if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) {
+      d = new Date(Number(m[1]), m[2] - 1, Number(m[3]), 12);
+    }
+    if (!d || isNaN(d)) return null;
+    if (nurTag) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  return d ? d.toISOString() : null;
+}
+function zellText(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object' && !(v instanceof Date)) {
+    if (Array.isArray(v.richText)) return v.richText.map(t => t.text).join('');
+    if ('text' in v) return String(v.text);
+    if ('result' in v) return zellText(v.result);
+    return '';
+  }
+  if (v instanceof Date) return v.toISOString();
+  return String(v);
+}
+function blattName(titel, vergeben) {
+  let n = (titel || 'Protokoll').replace(/[\[\]:*?\/\\]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 28) || 'Protokoll';
+  let k = n, i = 2;
+  while (vergeben.has(k.toLowerCase())) k = `${n.slice(0, 26)} ${i++}`;
+  vergeben.add(k.toLowerCase());
+  return k;
+}
+
+/* liste: [{ p: Protokoll, eintraege: [{...eintrag, fotos:[Blob]}] }] */
+async function protokolleAlsExcel(liste) {
+  await ladeSkript('vendor/exceljs.min.js');
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Baustellen-Protokoll';
+  wb.created = new Date();
+  const namen = new Set();
+  const rahmen = { top: { style: 'thin', color: { argb: 'FFBBBBBB' } }, bottom: { style: 'thin', color: { argb: 'FFBBBBBB' } }, left: { style: 'thin', color: { argb: 'FFBBBBBB' } }, right: { style: 'thin', color: { argb: 'FFBBBBBB' } } };
+
+  for (const { p, eintraege } of liste) {
+    const ws = wb.addWorksheet(blattName(p.titel, namen), {
+      views: [{ state: 'frozen', ySplit: KOPFZEILE }],
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } }
+    });
+    ws.pageSetup.printTitlesRow = `${KOPFZEILE}:${KOPFZEILE}`;
+    const breiten = [13, 28, 18, 48, 10, 16, 12, 19, 19, 19, 12];
+    breiten.forEach((b, i) => { ws.getColumn(i + 1).width = b; });
+    ws.getColumn(11).hidden = true;
+
+    const kopf = [['Titel', p.titel || ''], ['Datum', alsExcelDatum(p.datum, false)], ['Ort / Projekt', p.ort || ''], ['Kennung', p.uid || '']];
+    kopf.forEach(([k, v], i) => {
+      const r = ws.getRow(i + 1);
+      r.getCell(1).value = k; r.getCell(1).font = { bold: true };
+      r.getCell(2).value = v;
+      if (v instanceof Date) r.getCell(2).numFmt = 'dd.mm.yyyy';
+      r.getCell(2).alignment = { horizontal: 'left' };
+    });
+    ws.getRow(1).getCell(2).font = { bold: true, size: 14 };
+    ws.getRow(4).getCell(1).font = { color: { argb: 'FF999999' }, size: 8 };
+    ws.getRow(4).getCell(2).font = { color: { argb: 'FF999999' }, size: 8 };
+
+    const kz = ws.getRow(KOPFZEILE);
+    SPALTEN.forEach((s, i) => {
+      const c = kz.getCell(i + 1);
+      c.value = s; c.font = { bold: true };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEF' } };
+      c.border = rahmen;
+    });
+    ws.autoFilter = { from: { row: KOPFZEILE, column: 1 }, to: { row: KOPFZEILE, column: 7 } };
+
+    let zeile = KOPFZEILE + 1;
+    for (const e of eintraege) {
+      const r = ws.getRow(zeile);
+      r.values = [e.nr, e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
+        alsExcelDatum(e.datum, true), alsExcelDatum(e.erledigtAm, false), null, null, null, e.uid || ''];
+      r.getCell(6).numFmt = 'dd.mm.yyyy hh:mm';
+      r.getCell(7).numFmt = 'dd.mm.yyyy';
+      for (let i = 1; i <= 10; i++) {
+        const c = r.getCell(i);
+        c.alignment = { vertical: 'top', wrapText: i <= 4 };
+        c.border = rahmen;
+      }
+      const st = r.getCell(5);
+      st.font = { bold: true, color: { argb: e.status === 'erledigt' ? 'FF1E7A34' : 'FFB3261E' } };
+      st.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: e.status === 'erledigt' ? 'FFE2F4E6' : 'FFFDE7E5' } };
+
+      const fotos = (e.fotos || []).slice(0, 3);
+      if (fotos.length) r.height = 100;
+      for (let j = 0; j < fotos.length; j++) {
+        const b = fotos[j];
+        const m = await bildMasse(b);
+        const g = einpassen(m.w, m.h, 132, 128);
+        const id = wb.addImage({ buffer: await b.arrayBuffer(), extension: (b.type || '').includes('png') ? 'png' : 'jpeg' });
+        ws.addImage(id, { tl: { col: 7 + j + 0.05, row: zeile - 1 + 0.05 }, ext: { width: Math.round(g.w), height: Math.round(g.h) }, editAs: 'oneCell' });
+      }
+      zeile++;
+    }
+  }
+  const puffer = await wb.xlsx.writeBuffer();
+  return new Blob([puffer], { type: XLSX_MIME });
+}
+
+/* Liest eine Excel-Datei: jedes Blatt mit einer Kopfzeile "Nr. | Titel | …" wird ein Protokoll */
+async function excelLesen(arrayBuffer) {
+  await ladeSkript('vendor/exceljs.min.js');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(arrayBuffer);
+  const ergebnis = [];
+
+  for (const ws of wb.worksheets) {
+    const meta = {};
+    let kopfZeile = 0;
+    for (let n = 1; n <= Math.min(ws.rowCount, 40); n++) {
+      const a = zellText(ws.getRow(n).getCell(1).value).trim();
+      if (/^nr\.?$/i.test(a)) { kopfZeile = n; break; }
+      if (a) meta[a.toLowerCase()] = ws.getRow(n).getCell(2).value;
+    }
+    if (!kopfZeile) continue;
+
+    // Spalten anhand der Überschriften finden (Reihenfolge darf abweichen)
+    const sp = {};
+    ws.getRow(kopfZeile).eachCell((c, col) => {
+      const t = zellText(c.value).trim().toLowerCase();
+      const schluessel = t.startsWith('nr') ? 'nr' : t.startsWith('titel') ? 'titel' : t === 'ort' ? 'ort'
+        : t.startsWith('beschreibung') ? 'beschreibung' : t.startsWith('status') ? 'status' : t.startsWith('erfasst') ? 'datum'
+        : t.startsWith('erledigt') ? 'erledigtAm' : t.startsWith('kennung') ? 'uid' : null;
+      if (schluessel && !sp[schluessel]) sp[schluessel] = col;
+    });
+    if (!sp.titel) continue;
+
+    // Bilder den Zeilen zuordnen
+    const bilderJeZeile = {};
+    for (const bild of ws.getImages()) {
+      const tl = bild.range && bild.range.tl;
+      if (!tl) continue;
+      const zeile = Math.floor(tl.nativeRow !== undefined ? tl.nativeRow : tl.row) + 1;
+      const spalte = tl.nativeCol !== undefined ? tl.nativeCol : tl.col;
+      const media = wb.getImage(Number(bild.imageId));
+      if (!media || !media.buffer) continue;
+      const ext = (media.extension || 'jpeg').toLowerCase();
+      (bilderJeZeile[zeile] = bilderJeZeile[zeile] || []).push({ spalte, blob: new Blob([media.buffer], { type: ext === 'png' ? 'image/png' : 'image/jpeg' }) });
+    }
+
+    const eintraege = [];
+    for (let n = kopfZeile + 1; n <= ws.rowCount; n++) {
+      const r = ws.getRow(n);
+      const wert = k => sp[k] ? r.getCell(sp[k]).value : null;
+      const titel = zellText(wert('titel')).trim();
+      const beschreibung = zellText(wert('beschreibung')).trim();
+      if (!titel && !beschreibung) continue;
+      const nr = parseInt(zellText(wert('nr')), 10);
+      const fotos = (bilderJeZeile[n] || []).sort((a, b) => a.spalte - b.spalte).slice(0, 3).map(x => x.blob);
+      eintraege.push({
+        nr: Number.isFinite(nr) ? nr : eintraege.length + 1,
+        titel: titel || '(ohne Titel)',
+        ort: zellText(wert('ort')).trim(),
+        beschreibung,
+        status: /erledigt|^ja$|^x$|✓/i.test(zellText(wert('status')).trim()) ? 'erledigt' : 'offen',
+        datum: ausExcelDatum(wert('datum'), false) || new Date().toISOString(),
+        erledigtAm: ausExcelDatum(wert('erledigtAm'), false),
+        uid: zellText(wert('uid')).trim() || undefined,
+        sort: eintraege.length + 1,
+        fotos
+      });
+    }
+    ergebnis.push({
+      titel: zellText(meta['titel']).trim() || ws.name,
+      datum: ausExcelDatum(meta['datum'], true) || heuteISO(),
+      ort: zellText(meta['ort / projekt'] || meta['ort'] || meta['projekt']).trim(),
+      uid: zellText(meta['kennung']).trim() || undefined,
+      eintraege
+    });
+  }
+  return ergebnis;
+}

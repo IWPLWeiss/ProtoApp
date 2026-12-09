@@ -126,9 +126,19 @@ button, [role=button], select, input, textarea { touch-action: manipulation; }
 .gefahrenzone { margin-top: 2.5rem; }
 .loeschen { width: 100%; color: var(--farbe-offen); border-color: var(--farbe-offen); }
 
-/* ---------- Sicherung ---------- */
-.sicherung-fertig { margin-top: 1rem; padding: 1rem; border-radius: 10px; background: var(--farbe-erledigt-bg); }
-.sicherung-fertig button, section article > button { width: 100%; margin-bottom: .5rem; min-height: 52px; }
+/* ---------- Export / Import ---------- */
+section article > button, .mehr > button { width: 100%; margin-bottom: .5rem; min-height: 52px; }
+.klein { font-size: .85rem; color: #666; }
+.blatt-hintergrund { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; }
+.blatt {
+  width: 100%; background: #fff; border-radius: 16px 16px 0 0;
+  padding: 1.25rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  max-width: 640px; margin: 0 auto;
+}
+.blatt h3 { margin-bottom: .5rem; }
+.blatt button { width: 100%; min-height: 54px; margin-bottom: .6rem; font-size: 1.05rem; }
+.blatt .dateiname { word-break: break-all; }
+.blatt-arbeitet { text-align: center; padding: 1.5rem 0; margin: 0; font-weight: 600; }
 
 /* ---------- Meldung ---------- */
 .meldung {

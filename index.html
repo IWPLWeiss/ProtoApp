@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="vendor/pico.min.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="vendor/dexie.min.js"></script>
+  <script defer src="export.js"></script>
   <script defer src="app.js"></script>
   <script defer src="vendor/alpine.min.js"></script>
 </head>
@@ -26,7 +27,7 @@
   <button class="kopf-zurueck" x-show="ansicht !== 'liste'" @click="zurueck()" aria-label="Zurück">‹ Zurück</button>
   <h1 class="kopf-titel" x-text="
     ansicht === 'liste' ? 'Protokolle' :
-    ansicht === 'sicherung' ? 'Sicherung' :
+    ansicht === 'sicherung' ? 'Export / Import' :
     ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
     ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + form.nr : 'Neuer Eintrag') :
     ansicht === 'bericht' ? 'Bericht' :
@@ -53,7 +54,7 @@
           </div>
         </a>
       </template>
-      <p class="unten-link"><a href="#/sicherung">Sicherung exportieren / importieren</a></p>
+      <p class="unten-link"><a href="#/sicherung">Export / Import (Excel, Sicherung)</a></p>
     </section>
   </template>
 
@@ -140,7 +141,9 @@
         <summary>Weitere Funktionen</summary>
         <button class="secondary outline" @click="gehe('#/p/' + aktuell.id + '/bearbeiten')">Protokoll bearbeiten / löschen</button>
         <button class="secondary outline" @click="neuNummerieren()" :disabled="!eintraege.length">Nummern neu vergeben</button>
-        <button class="secondary outline" @click="sicherungErstellen(aktuell.id).then(() => gehe('#/sicherung?behalten'))">Nur dieses Protokoll exportieren</button>
+        <button class="secondary outline" @click="exportStarten('pdf', true)">Als PDF teilen</button>
+        <button class="secondary outline" @click="exportStarten('excel', true)">Als Excel-Datei exportieren</button>
+        <button class="secondary outline" @click="exportStarten('json', true)">Als Sicherung (JSON) exportieren</button>
       </details>
     </section>
   </template>
@@ -211,8 +214,8 @@
   <template x-if="ansicht === 'bericht' && aktuell">
     <section>
       <div class="bericht-hinweis keindruck">
-        <p>Am Mac: <strong>Drucken</strong> → unten links <strong>„PDF“ → „Als PDF sichern“</strong>.
-          Am iPhone: Drucken → mit zwei Fingern in die Vorschau zoomen → Teilen → „In Dateien sichern“.</p>
+        <p><strong>PDF erstellen</strong> erzeugt eine fertige PDF-Datei zum Teilen (AirDrop, Mail, Dateien).
+          <strong>Drucken</strong> öffnet den Druckdialog des Geräts.</p>
         <p x-show="filterText">Es werden <strong x-text="filterText"></strong> gedruckt (Filter in der Liste).</p>
       </div>
       <div class="bericht">
@@ -247,28 +250,27 @@
     </section>
   </template>
 
-  <!-- ================= Sicherung ================= -->
+  <!-- ================= Export / Import ================= -->
   <template x-if="ansicht === 'sicherung'">
     <section>
       <article>
         <h2>Exportieren</h2>
-        <p>Erstellt eine Sicherungsdatei (JSON) mit allen Protokollen, Einträgen und Fotos. Die Datei können Sie per AirDrop, Mail oder „In Dateien sichern“ ablegen.</p>
-        <button @click="sicherungErstellen(null)" :aria-busy="speichert" :disabled="speichert">Sicherung aller Protokolle erstellen</button>
-        <template x-if="sicherung">
-          <div class="sicherung-fertig">
-            <p><strong x-text="sicherung.name"></strong><br>
-              <span x-text="sicherung.anzahl + ' Protokoll(e), ' + sicherung.fotos + ' Foto(s), ' + sicherung.groesse"></span></p>
-            <button x-show="kannTeilen" @click="sicherungTeilen()">Teilen (AirDrop, Dateien …)</button>
-            <button class="secondary" :class="kannTeilen && 'outline'" @click="sicherungHerunterladen()">Herunterladen</button>
-          </div>
-        </template>
+        <p><strong>Excel</strong>: alle Protokolle in einer .xlsx-Datei, ein Tabellenblatt pro Protokoll, Fotos in den Zeilen. Lässt sich am Mac in Excel/Numbers öffnen, bearbeiten und wieder importieren.</p>
+        <button @click="exportStarten('excel', false)" :disabled="!!arbeitet">Alle Protokolle als Excel</button>
+        <p class="klein">Einen PDF-Bericht erstellen Sie im jeweiligen Protokoll über „Bericht“.</p>
+        <details class="mehr">
+          <summary>Komplett-Sicherung (JSON)</summary>
+          <p class="klein">Verlustfreie Sicherung aller Daten für den Notfall oder den Umzug auf ein neues iPhone.</p>
+          <button class="secondary outline" @click="exportStarten('json', false)" :disabled="!!arbeitet">Komplett-Sicherung erstellen</button>
+        </details>
       </article>
       <article>
         <h2>Importieren</h2>
-        <p>Liest eine Sicherungsdatei ein. Neue Protokolle werden hinzugefügt; Protokolle, die schon vorhanden sind, werden durch den Stand aus der Datei ersetzt.</p>
-        <label class="knopf-datei" role="button" :aria-busy="speichert">
-          Sicherungsdatei auswählen
-          <input type="file" accept=".json,application/json" @change="sicherungImportieren($event)" hidden data-test="import">
+        <p>Excel-Datei (.xlsx) oder Komplett-Sicherung (.json) auswählen. Neue Protokolle werden hinzugefügt; Protokolle, die schon vorhanden sind, werden durch den Stand aus der Datei ersetzt.</p>
+        <p class="klein">Eigene Excel-Listen gehen auch: Kopfzeile mit „Nr.“ in Spalte A und „Titel“, optional „Ort“, „Beschreibung“, „Status“ (offen/erledigt). Ein Tabellenblatt = ein Protokoll.</p>
+        <label class="knopf-datei" role="button">
+          Datei auswählen
+          <input type="file" accept=".xlsx,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="dateiImportieren($event)" hidden data-test="import">
         </label>
       </article>
     </section>
@@ -287,9 +289,30 @@
     </div>
   </template>
   <template x-if="ansicht === 'bericht'">
-    <button @click="drucken()">Drucken / als PDF sichern</button>
+    <div class="fuss-reihe">
+      <button class="secondary" @click="drucken()">Drucken</button>
+      <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet">PDF erstellen</button>
+    </div>
   </template>
 </nav>
+
+<!-- ================= Fertige Export-Datei ================= -->
+<div class="blatt-hintergrund keindruck" x-cloak x-show="datei || arbeitet" x-transition.opacity @click.self="datei && dateiSchliessen()">
+  <div class="blatt" role="dialog" aria-modal="true">
+    <template x-if="arbeitet && !datei">
+      <p class="blatt-arbeitet" aria-busy="true" x-text="arbeitet"></p>
+    </template>
+    <template x-if="datei">
+      <div>
+        <h3>Datei ist fertig</h3>
+        <p><strong class="dateiname" x-text="datei.name"></strong><br><span x-text="datei.info + ' · ' + datei.groesse"></span></p>
+        <button x-show="kannTeilen" @click="dateiTeilen()">Teilen (AirDrop, Mail, Dateien …)</button>
+        <button class="secondary" :class="kannTeilen && 'outline'" @click="dateiHerunterladen()">Herunterladen</button>
+        <button class="secondary outline" @click="dateiSchliessen()">Schließen</button>
+      </div>
+    </template>
+  </div>
+</div>
 
 <div class="meldung keindruck" x-cloak x-show="meldung" x-transition x-text="meldung" role="status"></div>
 </body>
