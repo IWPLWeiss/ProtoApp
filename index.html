@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Baustellen-Protokoll</title>
+  <meta name="theme-color" content="#e87722">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Protokoll">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="vendor/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/dexie.min.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body x-data="app" :class="'ansicht-' + ansicht">
+
+<!-- ================= Kopfzeile ================= -->
+<header class="kopf keindruck">
+  <button class="kopf-zurueck" x-show="ansicht !== 'liste'" @click="zurueck()" aria-label="Zurück">‹ Zurück</button>
+  <h1 class="kopf-titel" x-text="
+    ansicht === 'liste' ? 'Protokolle' :
+    ansicht === 'sicherung' ? 'Sicherung' :
+    ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
+    ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + form.nr : 'Neuer Eintrag') :
+    ansicht === 'bericht' ? 'Bericht' :
+    (aktuell ? aktuell.titel : '')"></h1>
+</header>
+
+<main class="container inhalt" x-cloak>
+
+  <!-- ================= Protokoll-Liste ================= -->
+  <template x-if="ansicht === 'liste'">
+    <section>
+      <p x-show="!laedt && protokolle.length === 0" class="leer">
+        Noch keine Protokolle.<br>Tippen Sie unten auf <strong>„+ Neues Protokoll“</strong>.
+      </p>
+      <template x-for="p in protokolle" :key="p.id">
+        <a class="karte protokoll-karte" :href="'#/p/' + p.id">
+          <div class="karte-haupt">
+            <strong x-text="p.titel"></strong>
+            <small x-text="datumDE(p.datum) + (p.ort ? ' · ' + p.ort : '')"></small>
+          </div>
+          <div class="karte-zahlen">
+            <span class="pille" :class="p.offen ? 'pille-offen' : 'pille-erledigt'" x-text="p.offen + ' offen'"></span>
+            <small x-text="p.anzahl + ' Einträge'"></small>
+          </div>
+        </a>
+      </template>
+      <p class="unten-link"><a href="#/sicherung">Sicherung exportieren / importieren</a></p>
+    </section>
+  </template>
+
+  <!-- ================= Protokoll anlegen/bearbeiten ================= -->
+  <template x-if="ansicht === 'protokollForm'">
+    <form @submit.prevent="protokollSpeichern()">
+      <label>Titel
+        <input type="text" x-model="pform.titel" placeholder="z. B. Begehung 2. OG" required autocomplete="off">
+      </label>
+      <label>Datum
+        <input type="date" x-model="pform.datum">
+      </label>
+      <label>Ort / Projekt
+        <input type="text" x-model="pform.ort" placeholder="z. B. Neubau Musterstraße 12" autocomplete="off">
+      </label>
+      <div class="aktionsleiste">
+        <button type="submit">Speichern</button>
+      </div>
+      <template x-if="pform.id">
+        <div class="gefahrenzone">
+          <button type="button" class="outline loeschen" @click="protokollLoeschen()">Protokoll löschen</button>
+        </div>
+      </template>
+    </form>
+  </template>
+
+  <!-- ================= Einträge eines Protokolls ================= -->
+  <template x-if="ansicht === 'protokoll' && aktuell">
+    <section>
+      <div class="protokoll-info">
+        <span x-text="datumDE(aktuell.datum)"></span>
+        <span x-show="aktuell.ort" x-text="'· ' + aktuell.ort"></span>
+        <span x-text="'· ' + eintraege.length + ' Einträge, ' + anzahlOffen + ' offen'"></span>
+      </div>
+
+      <div class="werkzeuge">
+        <select x-model="sortierung" @change="sortierungMerken()" aria-label="Sortierung">
+          <option value="manuell">Reihenfolge: manuell</option>
+          <option value="nr">nach Nummer</option>
+          <option value="status">offene zuerst</option>
+          <option value="neueste">neueste zuerst</option>
+          <option value="ort">nach Ort</option>
+        </select>
+        <select x-model="filter" aria-label="Filter">
+          <option value="alle">alle</option>
+          <option value="offen">nur offene</option>
+          <option value="erledigt">nur erledigte</option>
+        </select>
+      </div>
+
+      <p x-show="eintraege.length === 0" class="leer">Noch keine Einträge.<br>Tippen Sie unten auf <strong>„+ Eintrag“</strong>.</p>
+
+      <template x-for="(e, i) in sichtbareEintraege" :key="e.id">
+        <article class="karte eintrag-karte" :class="e.status === 'erledigt' && 'ist-erledigt'">
+          <a class="eintrag-link" :href="'#/p/' + aktuell.id + '/e/' + e.id">
+            <template x-if="fotoUrls[e.id] && fotoUrls[e.id].length">
+              <img class="vorschau" :src="fotoUrls[e.id][0]" alt="">
+            </template>
+            <template x-if="!fotoUrls[e.id] || !fotoUrls[e.id].length">
+              <div class="vorschau vorschau-leer">kein Foto</div>
+            </template>
+            <div class="eintrag-text">
+              <strong><span class="nr" x-text="e.nr"></span> <span x-text="e.titel"></span></strong>
+              <small x-show="e.ort" x-text="e.ort"></small>
+              <small class="beschr" x-show="e.beschreibung" x-text="e.beschreibung"></small>
+              <small class="datum" x-text="datumZeitDE(e.datum) + (fotoUrls[e.id] && fotoUrls[e.id].length > 1 ? ' · ' + fotoUrls[e.id].length + ' Fotos' : '')"></small>
+            </div>
+          </a>
+          <div class="eintrag-aktionen">
+            <button class="status-knopf" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'"
+                    @click="statusUmschalten(e)" x-text="e.status === 'erledigt' ? '✓ erledigt' : 'offen'"
+                    :aria-label="'Status umschalten, aktuell ' + e.status"></button>
+            <template x-if="sortierung === 'manuell'">
+              <div class="pfeile">
+                <button class="secondary outline" @click="verschieben(e, -1)" :disabled="i === 0" aria-label="nach oben">▲</button>
+                <button class="secondary outline" @click="verschieben(e, 1)" :disabled="i === sichtbareEintraege.length - 1" aria-label="nach unten">▼</button>
+              </div>
+            </template>
+          </div>
+        </article>
+      </template>
+
+      <details class="mehr">
+        <summary>Weitere Funktionen</summary>
+        <button class="secondary outline" @click="gehe('#/p/' + aktuell.id + '/bearbeiten')">Protokoll bearbeiten / löschen</button>
+        <button class="secondary outline" @click="neuNummerieren()" :disabled="!eintraege.length">Nummern neu vergeben</button>
+        <button class="secondary outline" @click="sicherungErstellen(aktuell.id).then(() => gehe('#/sicherung?behalten'))">Nur dieses Protokoll exportieren</button>
+      </details>
+    </section>
+  </template>
+
+  <!-- ================= Eintrag anlegen/bearbeiten ================= -->
+  <template x-if="ansicht === 'eintrag'">
+    <form @submit.prevent="eintragSpeichern()" class="eintrag-form">
+      <div class="nr-zeile">
+        <label class="nr-feld">Nr.
+          <input type="number" inputmode="numeric" min="1" x-model.number="form.nr">
+        </label>
+        <div class="status-wahl" aria-label="Status">
+          <button type="button" :class="form.status === 'offen' ? 'aktiv-offen' : 'outline secondary'" @click="form.status = 'offen'">offen</button>
+          <button type="button" :class="form.status === 'erledigt' ? 'aktiv-erledigt' : 'outline secondary'" @click="form.status = 'erledigt'">erledigt</button>
+        </div>
+      </div>
+
+      <label>Titel
+        <input type="text" x-model="form.titel" placeholder="Kurzbeschreibung des Punktes" required autocomplete="off">
+      </label>
+
+      <div class="fotos">
+        <template x-for="(f, i) in form.fotos" :key="f.url">
+          <figure class="foto">
+            <img :src="f.url" alt="Foto">
+            <button type="button" class="foto-x" @click="fotoEntfernen(i)" aria-label="Foto entfernen">✕</button>
+            <button type="button" class="foto-vor" x-show="i > 0" @click="fotoNachVorne(i)" aria-label="Foto nach vorne">◀</button>
+          </figure>
+        </template>
+        <div class="foto-knoepfe" x-show="form.fotos.length < MAX_FOTOS">
+          <label class="knopf-foto" :aria-busy="fotoLaedt">
+            <span x-text="fotoLaedt ? 'Foto wird verarbeitet …' : '📷 Foto aufnehmen'"></span>
+            <input type="file" accept="image/*" capture="environment" @change="fotosHinzufuegen($event)" hidden data-test="kamera">
+          </label>
+          <label class="knopf-foto knopf-foto-klein">
+            <span>Aus Mediathek</span>
+            <input type="file" accept="image/*" multiple @change="fotosHinzufuegen($event)" hidden data-test="mediathek">
+          </label>
+        </div>
+        <small class="hinweis" x-text="form.fotos.length + ' von ' + MAX_FOTOS + ' Fotos'"></small>
+      </div>
+
+      <label>Ort
+        <input type="text" x-model="form.ort" placeholder="z. B. 2. OG, Bad Whg. 4" list="orte" autocomplete="off">
+        <datalist id="orte">
+          <template x-for="o in bekannteOrte" :key="o"><option :value="o"></option></template>
+        </datalist>
+      </label>
+
+      <label>Beschreibung
+        <textarea x-model="form.beschreibung" rows="5" placeholder="Was ist zu tun? Wer? Bis wann?"></textarea>
+      </label>
+
+      <small class="hinweis" x-text="'Erfasst: ' + datumZeitDE(form.datum) + (form.erledigtAm ? ' · erledigt am ' + datumDE(form.erledigtAm) : '')"></small>
+
+      <div class="aktionsleiste">
+        <button type="submit" :aria-busy="speichert" :disabled="fotoLaedt || speichert">Speichern</button>
+      </div>
+      <template x-if="form.id">
+        <div class="gefahrenzone">
+          <button type="button" class="outline loeschen" @click="eintragLoeschen()">Eintrag löschen</button>
+        </div>
+      </template>
+    </form>
+  </template>
+
+  <!-- ================= Bericht / Druckansicht ================= -->
+  <template x-if="ansicht === 'bericht' && aktuell">
+    <section>
+      <div class="bericht-hinweis keindruck">
+        <p>Am Mac: <strong>Drucken</strong> → unten links <strong>„PDF“ → „Als PDF sichern“</strong>.
+          Am iPhone: Drucken → mit zwei Fingern in die Vorschau zoomen → Teilen → „In Dateien sichern“.</p>
+        <p x-show="filterText">Es werden <strong x-text="filterText"></strong> gedruckt (Filter in der Liste).</p>
+      </div>
+      <div class="bericht">
+        <header class="bericht-kopf">
+          <h1 x-text="aktuell.titel"></h1>
+          <table>
+            <tr><th>Datum</th><td x-text="datumDE(aktuell.datum)"></td></tr>
+            <tr x-show="aktuell.ort"><th>Ort / Projekt</th><td x-text="aktuell.ort"></td></tr>
+            <tr><th>Punkte</th><td x-text="sichtbareEintraege.length + ' (davon ' + sichtbareEintraege.filter(e => e.status !== 'erledigt').length + ' offen)' + (filterText ? ' – ' + filterText : '')"></td></tr>
+            <tr><th>Stand</th><td x-text="datumZeitDE(new Date().toISOString())"></td></tr>
+          </table>
+        </header>
+        <template x-for="e in sichtbareEintraege" :key="e.id">
+          <article class="bericht-eintrag" :class="(!fotoUrls[e.id] || !fotoUrls[e.id].length) && 'ohne-foto'">
+            <div class="bericht-fotos" x-show="fotoUrls[e.id] && fotoUrls[e.id].length">
+              <template x-for="u in (fotoUrls[e.id] || [])" :key="u"><img :src="u" alt=""></template>
+            </div>
+            <div class="bericht-text">
+              <h2><span x-text="e.nr + '.'"></span> <span x-text="e.titel"></span></h2>
+              <p class="bericht-meta">
+                <span class="bericht-status" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'" x-text="e.status === 'erledigt' ? 'erledigt' : 'offen'"></span>
+                <span x-show="e.ort" x-text="'Ort: ' + e.ort"></span>
+                <span x-text="'Erfasst: ' + datumDE(e.datum)"></span>
+                <span x-show="e.erledigtAm" x-text="'Erledigt: ' + datumDE(e.erledigtAm)"></span>
+              </p>
+              <p class="bericht-beschreibung" x-text="e.beschreibung"></p>
+            </div>
+          </article>
+        </template>
+        <p x-show="sichtbareEintraege.length === 0">Keine Einträge.</p>
+      </div>
+    </section>
+  </template>
+
+  <!-- ================= Sicherung ================= -->
+  <template x-if="ansicht === 'sicherung'">
+    <section>
+      <article>
+        <h2>Exportieren</h2>
+        <p>Erstellt eine Sicherungsdatei (JSON) mit allen Protokollen, Einträgen und Fotos. Die Datei können Sie per AirDrop, Mail oder „In Dateien sichern“ ablegen.</p>
+        <button @click="sicherungErstellen(null)" :aria-busy="speichert" :disabled="speichert">Sicherung aller Protokolle erstellen</button>
+        <template x-if="sicherung">
+          <div class="sicherung-fertig">
+            <p><strong x-text="sicherung.name"></strong><br>
+              <span x-text="sicherung.anzahl + ' Protokoll(e), ' + sicherung.fotos + ' Foto(s), ' + sicherung.groesse"></span></p>
+            <button x-show="kannTeilen" @click="sicherungTeilen()">Teilen (AirDrop, Dateien …)</button>
+            <button class="secondary" :class="kannTeilen && 'outline'" @click="sicherungHerunterladen()">Herunterladen</button>
+          </div>
+        </template>
+      </article>
+      <article>
+        <h2>Importieren</h2>
+        <p>Liest eine Sicherungsdatei ein. Neue Protokolle werden hinzugefügt; Protokolle, die schon vorhanden sind, werden durch den Stand aus der Datei ersetzt.</p>
+        <label class="knopf-datei" role="button" :aria-busy="speichert">
+          Sicherungsdatei auswählen
+          <input type="file" accept=".json,application/json" @change="sicherungImportieren($event)" hidden data-test="import">
+        </label>
+      </article>
+    </section>
+  </template>
+</main>
+
+<!-- ================= Untere Aktionsleiste (Daumenbereich) ================= -->
+<nav class="fuss keindruck" x-cloak x-show="['liste', 'protokoll', 'bericht'].includes(ansicht)">
+  <template x-if="ansicht === 'liste'">
+    <button @click="gehe('#/neu')">+ Neues Protokoll</button>
+  </template>
+  <template x-if="ansicht === 'protokoll' && aktuell">
+    <div class="fuss-reihe">
+      <button class="secondary" @click="gehe('#/p/' + aktuell.id + '/bericht')">Bericht</button>
+      <button @click="gehe('#/p/' + aktuell.id + '/neu')">+ Eintrag</button>
+    </div>
+  </template>
+  <template x-if="ansicht === 'bericht'">
+    <button @click="drucken()">Drucken / als PDF sichern</button>
+  </template>
+</nav>
+
+<div class="meldung keindruck" x-cloak x-show="meldung" x-transition x-text="meldung" role="status"></div>
+</body>
+</html>
