@@ -79,6 +79,7 @@ Im Protokoll unten **Bericht**. Der Bericht verwendet die aktuelle Sortierung un
 
 * **PDF erstellen** erzeugt direkt eine fertige PDF-Datei (A4, Foto links neben der Beschreibung, Seitenzahlen). Danach **Teilen** → AirDrop, Mail, „In Dateien sichern“ – oder **Herunterladen**.
 * **Drucken** öffnet den normalen Druckdialog (z. B. für einen Drucker im Büro).
+* **In der iPhone-App vom Home-Bildschirm** sperrt iOS den direkten Druckdialog. Dort heißt der Knopf **PDF erstellen / drucken**: danach **Teilen / Drucken** antippen, im Teilen-Menü steht **Drucken**.
 * Auch erreichbar über „Weitere Funktionen“ → „Als PDF teilen“.
 
 ### Excel (.xlsx) – Export und Import
@@ -102,7 +103,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v3';` hochzählen (`'v4'`, `'v5'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v4';` hochzählen (`'v5'`, `'v6'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 

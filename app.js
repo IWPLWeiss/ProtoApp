@@ -361,7 +361,14 @@ document.addEventListener('alpine:init', () => {
     },
 
     /* ---------- Bericht ---------- */
+    get istIosApp() {
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+      return ios && standalone;
+    },
     drucken() {
+      // In der iPhone-App vom Home-Bildschirm sperrt iOS window.print(): stattdessen PDF erzeugen und über das Teilen-Menü drucken
+      if (this.istIosApp) { this.exportStarten('pdf', true); return; }
       // Direkt im Klick aufrufen (ohne await): Firefox und Safari erlauben den Druckdialog
       // nur zuverlässig, solange die Nutzer-Aktion noch "frisch" ist.
       if (typeof window.print !== 'function') { this.toast('Drucken wird hier nicht unterstützt – bitte „PDF erstellen“ verwenden.'); return; }

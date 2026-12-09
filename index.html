@@ -214,8 +214,8 @@
   <template x-if="ansicht === 'bericht' && aktuell">
     <section>
       <div class="bericht-hinweis keindruck">
-        <p><strong>PDF erstellen</strong> erzeugt eine fertige PDF-Datei zum Teilen (AirDrop, Mail, Dateien).
-          <strong>Drucken</strong> öffnet den Druckdialog des Geräts. In der App vom iPhone-Home-Bildschirm kann iOS den Druckdialog sperren – dann „PDF erstellen“ → Teilen → Drucken verwenden.</p>
+        <p><template x-if="istIosApp"><span><strong>PDF erstellen / drucken</strong> → <strong>Teilen</strong>: im Teilen-Menü finden Sie <strong>Drucken</strong>, AirDrop, Mail und „In Dateien sichern“.</span></template>
+          <template x-if="!istIosApp"><span><strong>PDF erstellen</strong> erzeugt eine fertige PDF-Datei zum Teilen (AirDrop, Mail, Dateien). <strong>Drucken</strong> öffnet den Druckdialog.</span></template></p>
         <p x-show="filterText">Es werden <strong x-text="filterText"></strong> gedruckt (Filter in der Liste).</p>
       </div>
       <div class="bericht">
@@ -289,9 +289,16 @@
     </div>
   </template>
   <template x-if="ansicht === 'bericht'">
-    <div class="fuss-reihe">
-      <button type="button" class="secondary" @click="drucken()" data-test="drucken">Drucken</button>
-      <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet">PDF erstellen</button>
+    <div>
+      <template x-if="istIosApp">
+        <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet" data-test="pdf-drucken">PDF erstellen / drucken</button>
+      </template>
+      <template x-if="!istIosApp">
+        <div class="fuss-reihe">
+          <button type="button" class="secondary" @click="drucken()" data-test="drucken">Drucken</button>
+          <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet">PDF erstellen</button>
+        </div>
+      </template>
     </div>
   </template>
 </nav>
@@ -306,7 +313,7 @@
       <div>
         <h3>Datei ist fertig</h3>
         <p><strong class="dateiname" x-text="datei.name"></strong><br><span x-text="datei.info + ' · ' + datei.groesse"></span></p>
-        <button x-show="kannTeilen" @click="dateiTeilen()">Teilen (AirDrop, Mail, Dateien …)</button>
+        <button x-show="kannTeilen" @click="dateiTeilen()" x-text="istIosApp ? 'Teilen / Drucken (AirDrop, Mail, Dateien …)' : 'Teilen (AirDrop, Mail, Dateien …)'"></button>
         <button class="secondary" :class="kannTeilen && 'outline'" @click="dateiHerunterladen()">Herunterladen</button>
         <button class="secondary outline" @click="dateiSchliessen()">Schließen</button>
       </div>
