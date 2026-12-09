@@ -184,16 +184,17 @@ document.addEventListener('alpine:init', () => {
         this.gehe('#/p/' + id);
       }
     },
-    async protokollLoeschen() {
-      const p = this.aktuell;
+    async protokollLoeschen(protokoll) {
+      const p = protokoll || this.aktuell;
       if (!p) return;
-      if (!confirm(`Protokoll „${p.titel}“ mit allen Einträgen und Fotos löschen?\n\nDas kann nicht rückgängig gemacht werden.`)) return;
+      const n = await db.eintraege.where('protokollId').equals(p.id).count();
+      if (!confirm(`Protokoll „${p.titel}“ (${datumDE(p.datum)}) mit ${n} Einträgen und allen Fotos endgültig löschen?\n\nDas kann nicht rückgängig gemacht werden. Tipp: vorher als Excel exportieren.`)) return;
       await db.transaction('rw', db.protokolle, db.eintraege, async () => {
         await db.eintraege.where('protokollId').equals(p.id).delete();
         await db.protokolle.delete(p.id);
       });
       this.toast('Protokoll gelöscht.');
-      this.gehe('#/');
+      if (protokoll) await this.ladeProtokolle(); else this.gehe('#/');
     },
 
     /* ---------- Einträge ---------- */
@@ -365,19 +366,6 @@ document.addEventListener('alpine:init', () => {
       const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
       return ios && standalone;
-    },
-    drucken() {
-      // In der iPhone-App vom Home-Bildschirm sperrt iOS window.print(): stattdessen PDF erzeugen und über das Teilen-Menü drucken
-      if (this.istIosApp) { this.exportStarten('pdf', true); return; }
-      // Direkt im Klick aufrufen (ohne await): Firefox und Safari erlauben den Druckdialog
-      // nur zuverlässig, solange die Nutzer-Aktion noch "frisch" ist.
-      if (typeof window.print !== 'function') { this.toast('Drucken wird hier nicht unterstützt – bitte „PDF erstellen“ verwenden.'); return; }
-      try {
-        window.print();
-      } catch (e) {
-        console.error(e);
-        this.toast('Drucken nicht möglich – bitte „PDF erstellen“ verwenden.');
-      }
     },
     get filterText() {
       return this.filter === 'offen' ? 'nur offene Punkte' : this.filter === 'erledigt' ? 'nur erledigte Punkte' : '';

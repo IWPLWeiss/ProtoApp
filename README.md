@@ -1,6 +1,6 @@
 # Baustellen-Protokoll (Web-App für iPhone)
 
-Eine Protokoll-App für Begehungen und Mängellisten: Protokolle anlegen, Punkte mit Fotos erfassen, abhaken, als A4-Bericht drucken oder als PDF sichern.
+Eine Protokoll-App für Begehungen und Mängellisten: Protokolle anlegen, Punkte mit Fotos erfassen, abhaken, als A4-PDF-Bericht teilen und drucken.
 
 * läuft komplett im Browser, **ohne Server und ohne Build-Schritt**
 * alle Daten bleiben **auf dem Gerät** (IndexedDB), nichts wird hochgeladen
@@ -15,7 +15,7 @@ Eine Protokoll-App für Begehungen und Mängellisten: Protokolle anlegen, Punkte
 | `index.html` | Oberfläche |
 | `app.js` | Programmlogik (Protokolle, Einträge, Fotos, Export/Import) |
 | `export.js` | PDF-Erstellung und Excel-Export/-Import |
-| `style.css` | Gestaltung, Daumen-Bedienung, Druckansicht A4 |
+| `style.css` | Gestaltung, Daumen-Bedienung, Berichtsansicht |
 | `sw.js` | Service Worker (Offline-Betrieb) |
 | `manifest.webmanifest` | App-Name und Symbol für den Home-Bildschirm |
 | `icons/` | App-Symbole |
@@ -65,6 +65,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 ## Bedienung
 
 * **+ Neues Protokoll** (unten): Titel, Datum, Ort/Projekt.
+* In der Übersicht löscht der **Papierkorb** rechts neben einem Protokoll dieses mit allen Einträgen und Fotos (mit Sicherheitsabfrage, nicht rückgängig zu machen).
 * Im Protokoll **+ Eintrag**: Nummer wird automatisch hochgezählt, Datum/Uhrzeit automatisch gesetzt.
   * **📷 Foto aufnehmen** öffnet direkt die Kamera, **Aus Mediathek** wählt vorhandene Bilder. Bis zu 3 Fotos; sie werden beim Hinzufügen auf max. 1600 px verkleinert.
   * ◀ auf einem Foto schiebt es nach vorne (das erste Foto erscheint im Bericht groß).
@@ -75,11 +76,9 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 
 ### Bericht / PDF
 
-Im Protokoll unten **Bericht**. Der Bericht verwendet die aktuelle Sortierung und den Filter (z. B. „nur offene“ für eine Mängelliste).
+Im Protokoll unten **Bericht** (Vorschau). Der Bericht verwendet die aktuelle Sortierung und den Filter (z. B. „nur offene“ für eine Mängelliste).
 
-* **PDF erstellen** erzeugt direkt eine fertige PDF-Datei (A4, Foto links neben der Beschreibung, Seitenzahlen). Danach **Teilen** → AirDrop, Mail, „In Dateien sichern“ – oder **Herunterladen**.
-* **Drucken** öffnet den normalen Druckdialog (z. B. für einen Drucker im Büro).
-* **In der iPhone-App vom Home-Bildschirm** sperrt iOS den direkten Druckdialog. Dort heißt der Knopf **PDF erstellen / drucken**: danach **Teilen / Drucken** antippen, im Teilen-Menü steht **Drucken**.
+* **PDF erstellen** erzeugt direkt eine fertige PDF-Datei (A4, Foto links neben der Beschreibung, Seitenzahlen). Danach **Teilen / Drucken** → im Teilen-Menü **Drucken**, AirDrop, Mail oder „In Dateien sichern“ – oder **Herunterladen** (am Mac die PDF öffnen und drucken).
 * Auch erreichbar über „Weitere Funktionen“ → „Als PDF teilen“.
 
 ### Excel (.xlsx) – Export und Import
@@ -103,7 +102,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v4';` hochzählen (`'v5'`, `'v6'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v5';` hochzählen (`'v6'`, `'v7'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 

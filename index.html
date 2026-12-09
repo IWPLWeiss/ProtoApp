@@ -43,16 +43,21 @@
         Noch keine Protokolle.<br>Tippen Sie unten auf <strong>„+ Neues Protokoll“</strong>.
       </p>
       <template x-for="p in protokolle" :key="p.id">
-        <a class="karte protokoll-karte" :href="'#/p/' + p.id">
-          <div class="karte-haupt">
-            <strong x-text="p.titel"></strong>
-            <small x-text="datumDE(p.datum) + (p.ort ? ' · ' + p.ort : '')"></small>
-          </div>
-          <div class="karte-zahlen">
-            <span class="pille" :class="p.offen ? 'pille-offen' : 'pille-erledigt'" x-text="p.offen + ' offen'"></span>
-            <small x-text="p.anzahl + ' Einträge'"></small>
-          </div>
-        </a>
+        <div class="karte protokoll-karte">
+          <a class="protokoll-link" :href="'#/p/' + p.id">
+            <div class="karte-haupt">
+              <strong x-text="p.titel"></strong>
+              <small x-text="datumDE(p.datum) + (p.ort ? ' · ' + p.ort : '')"></small>
+            </div>
+            <div class="karte-zahlen">
+              <span class="pille" :class="p.offen ? 'pille-offen' : 'pille-erledigt'" x-text="p.offen + ' offen'"></span>
+              <small x-text="p.anzahl + ' Einträge'"></small>
+            </div>
+          </a>
+          <button type="button" class="karte-loeschen" @click="protokollLoeschen(p)" :aria-label="'Protokoll ' + p.titel + ' löschen'" title="Protokoll löschen">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zM6 9h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>
+          </button>
+        </div>
       </template>
       <p class="unten-link"><a href="#/sicherung">Export / Import (Excel, Sicherung)</a></p>
     </section>
@@ -214,8 +219,7 @@
   <template x-if="ansicht === 'bericht' && aktuell">
     <section>
       <div class="bericht-hinweis keindruck">
-        <p><template x-if="istIosApp"><span><strong>PDF erstellen / drucken</strong> → <strong>Teilen</strong>: im Teilen-Menü finden Sie <strong>Drucken</strong>, AirDrop, Mail und „In Dateien sichern“.</span></template>
-          <template x-if="!istIosApp"><span><strong>PDF erstellen</strong> erzeugt eine fertige PDF-Datei zum Teilen (AirDrop, Mail, Dateien). <strong>Drucken</strong> öffnet den Druckdialog.</span></template></p>
+        <p><strong>PDF erstellen</strong> erzeugt eine fertige A4-PDF-Datei. Über <strong>Teilen</strong> können Sie sie drucken, per AirDrop oder Mail senden oder in „Dateien“ sichern.</p>
         <p x-show="filterText">Es werden <strong x-text="filterText"></strong> gedruckt (Filter in der Liste).</p>
       </div>
       <div class="bericht">
@@ -289,17 +293,7 @@
     </div>
   </template>
   <template x-if="ansicht === 'bericht'">
-    <div>
-      <template x-if="istIosApp">
-        <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet" data-test="pdf-drucken">PDF erstellen / drucken</button>
-      </template>
-      <template x-if="!istIosApp">
-        <div class="fuss-reihe">
-          <button type="button" class="secondary" @click="drucken()" data-test="drucken">Drucken</button>
-          <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet">PDF erstellen</button>
-        </div>
-      </template>
-    </div>
+    <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet" data-test="pdf">PDF erstellen</button>
   </template>
 </nav>
 
@@ -313,7 +307,7 @@
       <div>
         <h3>Datei ist fertig</h3>
         <p><strong class="dateiname" x-text="datei.name"></strong><br><span x-text="datei.info + ' · ' + datei.groesse"></span></p>
-        <button x-show="kannTeilen" @click="dateiTeilen()" x-text="istIosApp ? 'Teilen / Drucken (AirDrop, Mail, Dateien …)' : 'Teilen (AirDrop, Mail, Dateien …)'"></button>
+        <button x-show="kannTeilen" @click="dateiTeilen()" x-text="'Teilen / Drucken (AirDrop, Mail, Dateien …)'"></button>
         <button class="secondary" :class="kannTeilen && 'outline'" @click="dateiHerunterladen()">Herunterladen</button>
         <button class="secondary outline" @click="dateiSchliessen()">Schließen</button>
       </div>
