@@ -102,7 +102,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v2';` hochzählen (`'v3'`, `'v4'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v3';` hochzählen (`'v4'`, `'v5'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 

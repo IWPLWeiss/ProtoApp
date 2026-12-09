@@ -361,10 +361,16 @@ document.addEventListener('alpine:init', () => {
     },
 
     /* ---------- Bericht ---------- */
-    async drucken() {
-      const bilder = [...document.querySelectorAll('.bericht img')];
-      await Promise.all(bilder.map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; })));
-      window.print();
+    drucken() {
+      // Direkt im Klick aufrufen (ohne await): Firefox und Safari erlauben den Druckdialog
+      // nur zuverlässig, solange die Nutzer-Aktion noch "frisch" ist.
+      if (typeof window.print !== 'function') { this.toast('Drucken wird hier nicht unterstützt – bitte „PDF erstellen“ verwenden.'); return; }
+      try {
+        window.print();
+      } catch (e) {
+        console.error(e);
+        this.toast('Drucken nicht möglich – bitte „PDF erstellen“ verwenden.');
+      }
     },
     get filterText() {
       return this.filter === 'offen' ? 'nur offene Punkte' : this.filter === 'erledigt' ? 'nur erledigte Punkte' : '';

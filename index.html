@@ -215,7 +215,7 @@
     <section>
       <div class="bericht-hinweis keindruck">
         <p><strong>PDF erstellen</strong> erzeugt eine fertige PDF-Datei zum Teilen (AirDrop, Mail, Dateien).
-          <strong>Drucken</strong> öffnet den Druckdialog des Geräts.</p>
+          <strong>Drucken</strong> öffnet den Druckdialog des Geräts. In der App vom iPhone-Home-Bildschirm kann iOS den Druckdialog sperren – dann „PDF erstellen“ → Teilen → Drucken verwenden.</p>
         <p x-show="filterText">Es werden <strong x-text="filterText"></strong> gedruckt (Filter in der Liste).</p>
       </div>
       <div class="bericht">
@@ -290,7 +290,7 @@
   </template>
   <template x-if="ansicht === 'bericht'">
     <div class="fuss-reihe">
-      <button class="secondary" @click="drucken()">Drucken</button>
+      <button type="button" class="secondary" @click="drucken()" data-test="drucken">Drucken</button>
       <button @click="exportStarten('pdf', true)" :disabled="!!arbeitet">PDF erstellen</button>
     </div>
   </template>
