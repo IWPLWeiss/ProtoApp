@@ -192,3 +192,13 @@ section article > button, .mehr > button { width: 100%; margin-bottom: .5rem; mi
   .bericht-status { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .bericht-kopf { break-after: avoid; }
 }
+
+/* ---------- Hinweise / Grenzen ---------- */
+.warnung { background: #fff7ed; border: 2px solid #e87722; border-radius: 12px; padding: .9rem 1rem; margin-bottom: 1rem; }
+.warnung strong { display: block; color: #b0520b; letter-spacing: .02em; margin-bottom: .35rem; }
+.warnung p { margin: 0 0 .75rem; font-size: .92rem; }
+.warnung button { width: 100%; margin-bottom: .5rem; min-height: 50px; }
+.warnung-voll { border-color: var(--farbe-offen); background: var(--farbe-offen-bg); }
+.warnung-voll strong { color: var(--farbe-offen); }
+.aktionsleiste .sicher-hinweis { margin: .5rem 0 1rem; text-align: center; }
+.aktionsleiste button.outline { min-height: 48px; font-size: 1rem; font-weight: 500; }

@@ -39,6 +39,7 @@
   <!-- ================= Protokoll-Liste ================= -->
   <template x-if="ansicht === 'liste'">
     <section>
+      <div class="warnung" x-show="speicherWarnung" x-text="speicherWarnung"></div>
       <p x-show="!laedt && protokolle.length === 0" class="leer">
         Noch keine Protokolle.<br>Tippen Sie unten auf <strong>„+ Neues Protokoll“</strong>.
       </p>
@@ -95,6 +96,16 @@
         <span x-text="'· ' + eintraege.length + ' Einträge, ' + anzahlOffen + ' offen'"></span>
       </div>
 
+      <template x-if="protokollGross">
+        <div class="warnung" :class="protokollVoll && 'warnung-voll'" data-test="grenze">
+          <strong>NEUES PROTOKOLL ERSTELLEN EMPFOHLEN</strong>
+          <p x-show="!protokollVoll">Dieses Protokoll ist sehr umfangreich (<span x-text="eintraege.length"></span> Einträge, <span x-text="fotoSumme"></span> Fotos). Damit App, PDF und Excel auf dem iPhone zuverlässig bleiben, bitte jetzt ein Folgeprotokoll beginnen. Höchstgrenze: <span x-text="GRENZE_MAX_EINTRAEGE"></span> Einträge bzw. <span x-text="GRENZE_MAX_FOTOS"></span> Fotos.</p>
+          <p x-show="protokollVoll">Dieses Protokoll hat die Höchstgrenze erreicht (<span x-text="eintraege.length"></span> Einträge, <span x-text="fotoSumme"></span> Fotos). Neue Einträge sind hier nicht mehr möglich – bestehende bleiben vollständig erhalten.</p>
+          <button @click="folgeprotokoll(true)">Neues Protokoll mit den offenen Punkten</button>
+          <button class="secondary outline" @click="folgeprotokoll(false)">Neues, leeres Protokoll</button>
+        </div>
+      </template>
+
       <div class="werkzeuge">
         <select x-model="sortierung" @change="sortierungMerken()" aria-label="Sortierung">
           <option value="manuell">Reihenfolge: manuell</option>
@@ -116,7 +127,7 @@
         <article class="karte eintrag-karte" :class="e.status === 'erledigt' && 'ist-erledigt'">
           <a class="eintrag-link" :href="'#/p/' + aktuell.id + '/e/' + e.id">
             <template x-if="fotoUrls[e.id] && fotoUrls[e.id].length">
-              <img class="vorschau" :src="fotoUrls[e.id][0]" alt="">
+              <img class="vorschau" :src="fotoUrls[e.id][0]" alt="" loading="lazy" decoding="async">
             </template>
             <template x-if="!fotoUrls[e.id] || !fotoUrls[e.id].length">
               <div class="vorschau vorschau-leer">kein Foto</div>
@@ -145,6 +156,7 @@
       <details class="mehr">
         <summary>Weitere Funktionen</summary>
         <button class="secondary outline" @click="gehe('#/p/' + aktuell.id + '/bearbeiten')">Protokoll bearbeiten / löschen</button>
+        <button class="secondary outline" @click="folgeprotokoll(true)">Folgeprotokoll mit offenen Punkten anlegen</button>
         <button class="secondary outline" @click="neuNummerieren()" :disabled="!eintraege.length">Nummern neu vergeben</button>
         <button class="secondary outline" @click="exportStarten('pdf', true)">Als PDF teilen</button>
         <button class="secondary outline" @click="exportStarten('excel', true)">Als Excel-Datei exportieren</button>
@@ -206,6 +218,8 @@
 
       <div class="aktionsleiste">
         <button type="submit" :aria-busy="speichert" :disabled="fotoLaedt || speichert">Speichern</button>
+        <small class="hinweis sicher-hinweis">Ihre Eingaben und Fotos werden laufend gesichert. Beim Zurückgehen wird der Eintrag automatisch gespeichert.</small>
+        <button type="button" class="secondary outline" x-show="formGeaendert" @click="aenderungenVerwerfen()" x-text="form.id ? 'Änderungen verwerfen' : 'Eintrag verwerfen'"></button>
       </div>
       <template x-if="form.id">
         <div class="gefahrenzone">
@@ -235,7 +249,7 @@
         <template x-for="e in sichtbareEintraege" :key="e.id">
           <article class="bericht-eintrag" :class="(!fotoUrls[e.id] || !fotoUrls[e.id].length) && 'ohne-foto'">
             <div class="bericht-fotos" x-show="fotoUrls[e.id] && fotoUrls[e.id].length">
-              <template x-for="u in (fotoUrls[e.id] || [])" :key="u"><img :src="u" alt=""></template>
+              <template x-for="u in (fotoUrls[e.id] || [])" :key="u"><img :src="u" alt="" loading="lazy" decoding="async"></template>
             </div>
             <div class="bericht-text">
               <h2><span x-text="e.nr + '.'"></span> <span x-text="e.titel"></span></h2>
@@ -289,7 +303,7 @@
   <template x-if="ansicht === 'protokoll' && aktuell">
     <div class="fuss-reihe">
       <button class="secondary" @click="gehe('#/p/' + aktuell.id + '/bericht')">Bericht</button>
-      <button @click="gehe('#/p/' + aktuell.id + '/neu')">+ Eintrag</button>
+      <button @click="gehe('#/p/' + aktuell.id + '/neu')" :disabled="protokollVoll" x-text="protokollVoll ? 'Protokoll voll' : '+ Eintrag'"></button>
     </div>
   </template>
   <template x-if="ansicht === 'bericht'">

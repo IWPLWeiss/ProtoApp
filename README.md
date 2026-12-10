@@ -66,13 +66,27 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 
 * **+ Neues Protokoll** (unten): Titel, Datum, Ort/Projekt.
 * In der Übersicht löscht der **Papierkorb** rechts neben einem Protokoll dieses mit allen Einträgen und Fotos (mit Sicherheitsabfrage, nicht rückgängig zu machen).
-* Im Protokoll **+ Eintrag**: Nummer wird automatisch hochgezählt, Datum/Uhrzeit automatisch gesetzt.
+* Im Protokoll **+ Eintrag**: Nummer wird automatisch hochgezählt, Datum/Uhrzeit automatisch gesetzt. Der **Ort** wird aus dem zuletzt angelegten Eintrag übernommen – nur ändern, wenn er sich ändert.
   * **📷 Foto aufnehmen** öffnet direkt die Kamera, **Aus Mediathek** wählt vorhandene Bilder. Bis zu 3 Fotos; sie werden beim Hinzufügen auf max. 1600 px verkleinert.
   * ◀ auf einem Foto schiebt es nach vorne (das erste Foto erscheint im Bericht groß).
   * Bei **Ort** werden bereits verwendete Orte vorgeschlagen.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
 * **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort. Daneben ein **Filter** (alle / nur offene / nur erledigte).
 * **Weitere Funktionen** (unter der Liste): Protokoll bearbeiten oder löschen, Nummern neu vergeben (in der angezeigten Reihenfolge), nur dieses Protokoll exportieren.
+
+### Keine Daten verlieren
+
+* Ein Eintrag wird **während der Eingabe laufend gesichert** – jedes Foto sofort nach der Aufnahme.
+* Wer das Formular verlässt (Zurück-Knopf, Wischgeste, anderer Link), ohne zu speichern: der Eintrag wird **automatisch gespeichert** (ohne Titel als „(ohne Titel)“).
+* Wird die App unterwegs beendet (z. B. schließt iOS sie beim Fotografieren wegen Speichermangels), öffnet sie beim nächsten Start **genau diesen Eintrag** wieder mit Text und Fotos.
+* Nur über **„Eintrag verwerfen“ / „Änderungen verwerfen“** (mit Nachfrage) wird bewusst etwas weggeworfen.
+
+### Lange Protokolle
+
+* Ab **100 Einträgen oder 200 Fotos** erscheint im Protokoll der Hinweis **NEUES PROTOKOLL ERSTELLEN EMPFOHLEN**.
+* Ab **150 Einträgen oder 300 Fotos** ist das Protokoll **voll**: Neue Einträge sind gesperrt, alle vorhandenen bleiben vollständig erhalten. So bleiben Liste, PDF und Excel auch auf dem iPhone zuverlässig (getestet: 150 Einträge mit 300 Fotos → PDF ca. 20 MB, Excel ca. 40 MB).
+* Mit **„Neues Protokoll mit den offenen Punkten“** entsteht ein Folgeprotokoll, das die offenen Punkte samt Fotos übernimmt und neu nummeriert. Das alte Protokoll bleibt unverändert.
+* Für Liste und Berichtsansicht nutzt die App kleine Vorschaubilder; PDF und Excel verwenden verkleinerte Fotos (PDF 1000 px, Excel 1200 px). Die Originalfotos (1600 px) bleiben in der App und in der JSON-Komplett-Sicherung.
 
 ### Bericht / PDF
 
@@ -102,7 +116,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v5';` hochzählen (`'v6'`, `'v7'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v6';` hochzählen (`'v7'`, `'v8'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 

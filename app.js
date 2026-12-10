@@ -13,6 +13,18 @@ db.version(1).stores({
   protokolle: '++id, &uid, datum',
   eintraege: '++id, protokollId, &uid'
 });
+// v2: Entwurfsspeicher – ein angefangener Eintrag überlebt Zurück, Kamera-Neustart und App-Schließen
+db.version(2).stores({
+  protokolle: '++id, &uid, datum',
+  eintraege: '++id, protokollId, &uid',
+  entwurf: 'schluessel'
+});
+
+/* Grenzen für ein Protokoll: darüber werden Liste, PDF und Excel auf dem iPhone zu groß */
+const GRENZE_HINWEIS_EINTRAEGE = 100;
+const GRENZE_HINWEIS_FOTOS = 200;
+const GRENZE_MAX_EINTRAEGE = 150;
+const GRENZE_MAX_FOTOS = 300;
 
 /* ---------- Hilfsfunktionen ---------- */
 function neueUid() {
@@ -83,6 +95,29 @@ function dataUrlZuBlob(dataUrl) {
   return new Blob([bytes], { type: mime });
 }
 
+/* Kleines Vorschaubild (600 px) für Liste und Berichtsansicht – spart auf dem iPhone viel Speicher */
+async function vorschauErstellen(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => f(new Error('Foto nicht lesbar')); i.src = url; });
+    const faktor = Math.min(1, 600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * faktor)), h = Math.max(1, Math.round(img.naturalHeight * faktor));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.75));
+    c.width = c.height = 0;
+    return b || blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function vorschauenErstellen(fotos) {
+  const r = [];
+  for (const f of fotos) r.push(await vorschauErstellen(f));
+  return r;
+}
+
 /* Nicht-reaktiver Speicher: Blobs dürfen nicht in Alpine-Proxys landen */
 const blobSpeicher = new Map();   // objectURL -> Blob
 let fertigeDatei = null;          // zuletzt erstellte Export-Datei (File)
@@ -105,6 +140,11 @@ document.addEventListener('alpine:init', () => {
     meldung: '',
     meldungTimer: null,
     datei: null,              // { name, groesse, info } der fertigen Export-Datei
+    formAktiv: false,         // Eintragsformular offen und noch nicht gespeichert/verworfen
+    formStart: '',            // Fingerabdruck beim Öffnen – zum Erkennen von Änderungen
+    entwurfTimer: null,
+    speicherWarnung: '',
+    GRENZE_MAX_EINTRAEGE, GRENZE_MAX_FOTOS,
     arbeitet: '',             // Text während Export/Import läuft
     MAX_FOTOS,
 
@@ -113,8 +153,31 @@ document.addEventListener('alpine:init', () => {
         try { await navigator.storage.persist(); } catch (e) { /* egal */ }
       }
       window.addEventListener('hashchange', () => this.route());
+      // Formular laufend als Entwurf sichern
+      this.$watch('form', () => this.entwurfVormerken(), { deep: true });
+      const sofortSichern = () => { if (this.formAktiv) { clearTimeout(this.entwurfTimer); this.entwurfSichern(); } };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sofortSichern(); });
+      window.addEventListener('pagehide', sofortSichern);
+      // Liegt ein ungesicherter Eintrag vor (z. B. App wurde beim Fotografieren von iOS beendet)? Dann dorthin zurück.
+      try {
+        const ent = await db.entwurf.get('aktuell');
+        if (ent && await db.protokolle.get(ent.protokollId)) {
+          const ziel = '#/p/' + ent.protokollId + (ent.eintragId ? '/e/' + ent.eintragId : '/neu');
+          if (location.hash !== ziel) history.replaceState(null, '', ziel);
+        } else if (ent) await db.entwurf.delete('aktuell');
+      } catch (e) { console.warn(e); }
       await this.route();
       this.laedt = false;
+      this.speicherPruefen();
+    },
+    async speicherPruefen() {
+      try {
+        if (!navigator.storage || !navigator.storage.estimate) return;
+        const { usage, quota } = await navigator.storage.estimate();
+        if (quota && usage / quota > 0.7) {
+          this.speicherWarnung = `Der Speicher der App ist zu ${Math.round(usage / quota * 100)} % belegt. Bitte alte Protokolle als Excel exportieren und danach löschen.`;
+        } else this.speicherWarnung = '';
+      } catch (e) { /* egal */ }
     },
 
     /* ---------- Navigation ---------- */
@@ -127,6 +190,8 @@ document.addEventListener('alpine:init', () => {
       const teile = (location.hash.replace(/^#\/?/, '') || '').split('/').filter(Boolean);
       window.scrollTo(0, 0);
       try {
+        // Formular wird verlassen (Zurück-Knopf, Wischgeste, anderer Link): nichts darf verloren gehen
+        if (this.ansicht === 'eintrag' && this.formAktiv) await this.formVerlassen();
         if (teile.length === 0) { await this.ladeProtokolle(); this.ansicht = 'liste'; return; }
         if (teile[0] === 'neu') { this.neuesProtokollForm(); return; }
         if (teile[0] === 'sicherung') { this.ansicht = 'sicherung'; return; }
@@ -202,12 +267,68 @@ document.addEventListener('alpine:init', () => {
       Object.values(this.fotoUrls).flat().forEach(u => URL.revokeObjectURL(u));
       const liste = await db.eintraege.where('protokollId').equals(this.aktuell.id).toArray();
       const urls = {};
+      const nachholen = [];
       for (const e of liste) {
-        urls[e.id] = (e.fotos || []).map(b => URL.createObjectURL(b));
-        delete e.fotos; // Blobs nicht in den reaktiven Zustand
+        const fotos = e.fotos || [];
+        const v = e.vorschauen && e.vorschauen.length === fotos.length ? e.vorschauen : null;
+        if (!v && fotos.length) nachholen.push(e.id);
+        urls[e.id] = (v || fotos).map(b => URL.createObjectURL(b));
+        e.fotoAnzahl = fotos.length;
+        delete e.fotos; delete e.vorschauen; // Blobs nicht in den reaktiven Zustand
       }
       this.fotoUrls = urls;
       this.eintraege = liste;
+      if (nachholen.length) this.vorschauenNachholen(nachholen, this.aktuell.id);
+    },
+    /* Ältere oder importierte Einträge bekommen nachträglich kleine Vorschaubilder */
+    async vorschauenNachholen(ids, pid) {
+      for (const id of ids) {
+        try {
+          const e = await db.eintraege.get(id);
+          if (!e || !e.fotos || !e.fotos.length) continue;
+          const vorschauen = await vorschauenErstellen(e.fotos);
+          await db.eintraege.update(id, { vorschauen });
+          if (this.aktuell && this.aktuell.id === pid && this.fotoUrls[id]) {
+            const alt = this.fotoUrls[id];
+            this.fotoUrls[id] = vorschauen.map(b => URL.createObjectURL(b));
+            alt.forEach(u => URL.revokeObjectURL(u));
+          }
+        } catch (err) { console.warn('Vorschau', err); }
+      }
+    },
+    get fotoSumme() { return this.eintraege.reduce((s, e) => s + (e.fotoAnzahl || 0), 0); },
+    get protokollVoll() { return this.eintraege.length >= GRENZE_MAX_EINTRAEGE || this.fotoSumme >= GRENZE_MAX_FOTOS; },
+    get protokollGross() { return this.eintraege.length >= GRENZE_HINWEIS_EINTRAEGE || this.fotoSumme >= GRENZE_HINWEIS_FOTOS; },
+    async folgeprotokoll(offeneUebernehmen) {
+      const alt = this.aktuell;
+      if (!alt) return;
+      const offene = offeneUebernehmen ? this.sortiert(this.eintraege).filter(e => e.status !== 'erledigt') : [];
+      const frage = offeneUebernehmen
+        ? `Neues Protokoll „${alt.titel} – Fortsetzung“ anlegen und die ${offene.length} offenen Punkte (mit Fotos) übernehmen?\n\nDas bisherige Protokoll bleibt unverändert erhalten.`
+        : `Neues, leeres Protokoll „${alt.titel} – Fortsetzung“ anlegen?\n\nDas bisherige Protokoll bleibt unverändert erhalten.`;
+      if (!confirm(frage)) return;
+      this.arbeitet = 'Neues Protokoll wird angelegt …';
+      try {
+        let neueId;
+        await db.transaction('rw', db.protokolle, db.eintraege, async () => {
+          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', erstellt: new Date().toISOString() });
+          let k = 0;
+          for (const o of offene) {
+            const e = await db.eintraege.get(o.id);
+            if (!e) continue;
+            k++;
+            const { id, uid, protokollId, ...rest } = e;
+            await db.eintraege.add({ ...rest, uid: neueUid(), protokollId: neueId, nr: k, sort: k, ausProtokoll: alt.titel });
+          }
+        });
+        this.toast('Neues Protokoll angelegt.');
+        this.gehe('#/p/' + neueId);
+      } catch (e) {
+        console.error(e);
+        this.toast('Anlegen fehlgeschlagen: ' + e.message);
+      } finally {
+        this.arbeitet = '';
+      }
     },
     sortiert(liste) {
       const l = [...liste];
@@ -232,19 +353,94 @@ document.addEventListener('alpine:init', () => {
     leereFormFotos() {
       for (const f of this.form.fotos || []) { URL.revokeObjectURL(f.url); blobSpeicher.delete(f.url); }
     },
+    formFingerabdruck(f) {
+      f = f || this.form;
+      return JSON.stringify([f.titel || '', f.ort || '', f.beschreibung || '', f.status, Number(f.nr) || 0, (f.fotos || []).map(x => x.url)]);
+    },
+    get formGeaendert() { return this.formAktiv && this.formFingerabdruck() !== this.formStart; },
+    /* Entwurf zurückholen, falls für genau dieses Formular einer existiert */
+    async entwurfLaden(eintragId) {
+      const ent = await db.entwurf.get('aktuell');
+      if (!ent || ent.protokollId !== this.aktuell.id || (ent.eintragId || null) !== (eintragId || null)) return false;
+      this.leereFormFotos();
+      const fotos = (ent.fotos || []).map(b => { const url = URL.createObjectURL(b); blobSpeicher.set(url, b); return { url }; });
+      this.form = { ...ent.daten, id: eintragId || null, protokollId: this.aktuell.id, fotos };
+      this.formStart = ent.start || '';
+      this.formAktiv = true;
+      this.ansicht = 'eintrag';
+      this.toast('Nicht gespeicherter Eintrag wiederhergestellt.');
+      return true;
+    },
+    entwurfVormerken() {
+      if (!this.formAktiv) return;
+      clearTimeout(this.entwurfTimer);
+      this.entwurfTimer = setTimeout(() => this.entwurfSichern(), 300);
+    },
+    async entwurfSichern() {
+      if (!this.formAktiv || this.ansicht !== 'eintrag') return;
+      try {
+        if (!this.formGeaendert) { await db.entwurf.delete('aktuell'); return; }
+        const f = this.form;
+        await db.entwurf.put({
+          schluessel: 'aktuell',
+          protokollId: f.protokollId,
+          eintragId: f.id || null,
+          daten: { nr: f.nr, titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, datum: f.datum, erledigtAm: f.erledigtAm || null },
+          fotos: f.fotos.map(x => blobSpeicher.get(x.url)).filter(Boolean),
+          start: this.formStart,
+          zeit: new Date().toISOString()
+        });
+      } catch (e) { console.warn('Entwurf', e); }
+    },
+    async entwurfLoeschen() { clearTimeout(this.entwurfTimer); try { await db.entwurf.delete('aktuell'); } catch (e) { /* egal */ } },
+    async formVerlassen() {
+      clearTimeout(this.entwurfTimer);
+      const geaendert = this.formGeaendert;
+      this.formAktiv = false;
+      if (!geaendert) { await this.entwurfLoeschen(); this.leereFormFotos(); return; }
+      try {
+        await this.formSpeichernIntern(true);
+        await this.entwurfLoeschen();
+        this.leereFormFotos();
+        this.toast('Eintrag automatisch gespeichert.');
+      } catch (e) {
+        console.error(e);
+        this.toast('Automatisches Speichern fehlgeschlagen – der Entwurf bleibt erhalten.');
+      }
+    },
     async neuerEintragForm() {
+      if (await this.entwurfLaden(null)) return;
+      if (this.protokollVoll) {
+        this.toast('Dieses Protokoll ist voll. Bitte ein neues Protokoll erstellen.');
+        this.gehe('#/p/' + this.aktuell.id); return;
+      }
       this.leereFormFotos();
       const nr = this.eintraege.reduce((m, e) => Math.max(m, e.nr || 0), 0) + 1;
-      this.form = { id: null, nr, titel: '', ort: '', beschreibung: '', status: 'offen', datum: new Date().toISOString(), fotos: [] };
+      // Ort aus dem zuletzt angelegten Eintrag übernehmen
+      const letzter = this.eintraege.reduce((m, e) => (!m || e.id > m.id ? e : m), null);
+      this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', datum: new Date().toISOString(), fotos: [] };
+      this.formStart = this.formFingerabdruck();
+      this.formAktiv = true;
       this.ansicht = 'eintrag';
     },
     async eintragBearbeitenForm(id) {
+      if (await this.entwurfLaden(id)) return;
       const e = await db.eintraege.get(id);
       if (!e || e.protokollId !== this.aktuell.id) { this.toast('Eintrag nicht gefunden.'); this.gehe('#/p/' + this.aktuell.id); return; }
       this.leereFormFotos();
       const fotos = (e.fotos || []).map(b => { const url = URL.createObjectURL(b); blobSpeicher.set(url, b); return { url }; });
-      this.form = { ...e, fotos };
+      const { vorschauen, ...rest } = e;
+      this.form = { ...rest, fotos };
+      this.formStart = this.formFingerabdruck();
+      this.formAktiv = true;
       this.ansicht = 'eintrag';
+    },
+    async aenderungenVerwerfen() {
+      if (!confirm(this.form.id ? 'Änderungen an diesem Eintrag verwerfen?' : 'Diesen neuen Eintrag verwerfen? Fotos und Text gehen verloren.')) return;
+      this.formAktiv = false;
+      await this.entwurfLoeschen();
+      this.leereFormFotos();
+      this.gehe('#/p/' + this.aktuell.id);
     },
     async fotosHinzufuegen(ev) {
       const dateien = [...(ev.target.files || [])];
@@ -253,6 +449,10 @@ document.addEventListener('alpine:init', () => {
       const frei = MAX_FOTOS - this.form.fotos.length;
       if (frei <= 0) { this.toast(`Maximal ${MAX_FOTOS} Fotos pro Eintrag.`); return; }
       if (dateien.length > frei) this.toast(`Nur ${frei} weitere(s) Foto(s) möglich – Rest ignoriert.`);
+      const bisher = this.form.id ? (this.eintraege.find(e => e.id === this.form.id) || {}).fotoAnzahl || 0 : 0;
+      if (this.fotoSumme - bisher + this.form.fotos.length + 1 > GRENZE_MAX_FOTOS) {
+        this.toast('Das Protokoll hat die Höchstzahl an Fotos erreicht. Bitte ein neues Protokoll erstellen.'); return;
+      }
       this.fotoLaedt = true;
       try {
         for (const d of dateien.slice(0, frei)) {
@@ -260,6 +460,8 @@ document.addEventListener('alpine:init', () => {
           const url = URL.createObjectURL(blob);
           blobSpeicher.set(url, blob);
           this.form.fotos.push({ url });
+          clearTimeout(this.entwurfTimer);
+          await this.entwurfSichern(); // jedes Foto sofort sichern
         }
       } catch (e) {
         this.toast(e.message);
@@ -276,44 +478,56 @@ document.addEventListener('alpine:init', () => {
       const f = this.form.fotos;
       [f[i - 1], f[i]] = [f[i], f[i - 1]];
     },
-    async eintragSpeichern() {
-      if (this.speichert || this.fotoLaedt) return;
-      const titel = (this.form.titel || '').trim();
-      if (!titel) { this.toast('Bitte einen Titel eingeben.'); return; }
-      this.speichert = true;
-      try {
-        const fotos = this.form.fotos.map(f => blobSpeicher.get(f.url)).filter(Boolean);
-        const daten = {
-          titel,
-          ort: (this.form.ort || '').trim(),
-          beschreibung: (this.form.beschreibung || '').trim(),
-          status: this.form.status === 'erledigt' ? 'erledigt' : 'offen',
-          nr: Number(this.form.nr) || 1,
-          fotos,
-          geaendert: new Date().toISOString()
-        };
-        if (this.form.id) {
-          const alt = await db.eintraege.get(this.form.id);
+    /* Schreibt das Formular in die Datenbank. automatisch=true: beim Verlassen, leerer Titel erlaubt */
+    async formSpeichernIntern(automatisch) {
+      const f = this.form;
+      const titel = (f.titel || '').trim() || (automatisch ? '(ohne Titel)' : '');
+      const fotos = f.fotos.map(x => blobSpeicher.get(x.url)).filter(Boolean);
+      const vorschauen = await vorschauenErstellen(fotos);
+      const daten = {
+        titel,
+        ort: (f.ort || '').trim(),
+        beschreibung: (f.beschreibung || '').trim(),
+        status: f.status === 'erledigt' ? 'erledigt' : 'offen',
+        nr: Number(f.nr) || 1,
+        fotos, vorschauen,
+        geaendert: new Date().toISOString()
+      };
+      if (f.id) {
+        const alt = await db.eintraege.get(f.id);
+        if (alt) {
           if (daten.status === 'erledigt' && alt.status !== 'erledigt') daten.erledigtAm = new Date().toISOString();
           if (daten.status !== 'erledigt') daten.erledigtAm = null;
-          await db.eintraege.update(this.form.id, daten);
-        } else {
-          const maxSort = this.eintraege.reduce((m, e) => Math.max(m, e.sort || 0), 0);
-          await db.eintraege.add({
-            ...daten,
-            uid: neueUid(),
-            protokollId: this.aktuell.id,
-            datum: new Date().toISOString(),
-            erledigtAm: daten.status === 'erledigt' ? new Date().toISOString() : null,
-            sort: maxSort + 1
-          });
+          await db.eintraege.update(f.id, daten);
+          return f.id;
         }
+      }
+      const vorhandene = await db.eintraege.where('protokollId').equals(f.protokollId).toArray();
+      const maxSort = vorhandene.reduce((m, e) => Math.max(m, e.sort || 0), 0);
+      return db.eintraege.add({
+        ...daten,
+        uid: neueUid(),
+        protokollId: f.protokollId,
+        datum: f.datum || new Date().toISOString(),
+        erledigtAm: daten.status === 'erledigt' ? new Date().toISOString() : null,
+        sort: maxSort + 1
+      });
+    },
+    async eintragSpeichern() {
+      if (this.speichert || this.fotoLaedt) return;
+      if (!(this.form.titel || '').trim()) { this.toast('Bitte einen Titel eingeben.'); return; }
+      this.speichert = true;
+      this.formAktiv = false; // verhindert doppeltes Speichern, falls währenddessen „Zurück“ getippt wird
+      try {
+        await this.formSpeichernIntern(false);
+        await this.entwurfLoeschen();
         this.leereFormFotos();
         this.form = { fotos: [] };
         this.toast('Gespeichert.');
         this.gehe('#/p/' + this.aktuell.id);
       } catch (e) {
         console.error(e);
+        this.formAktiv = true;
         this.toast('Speichern fehlgeschlagen: ' + e.message);
       } finally {
         this.speichert = false;
@@ -322,6 +536,8 @@ document.addEventListener('alpine:init', () => {
     async eintragLoeschen() {
       if (!this.form.id) return;
       if (!confirm(`Eintrag Nr. ${this.form.nr} „${this.form.titel}“ löschen?`)) return;
+      this.formAktiv = false;
+      await this.entwurfLoeschen();
       await db.eintraege.delete(this.form.id);
       this.leereFormFotos();
       this.form = { fotos: [] };
@@ -392,6 +608,11 @@ document.addEventListener('alpine:init', () => {
         } else {
           let protokolle = await db.protokolle.toArray();
           if (nurAktuelles) protokolle = protokolle.filter(p => p.id === this.aktuell.id);
+          else {
+            let fotosGesamt = 0;
+            await db.eintraege.each(e => { fotosGesamt += (e.fotos || []).length; });
+            if (fotosGesamt > GRENZE_MAX_FOTOS && !confirm(`Alle Protokolle zusammen enthalten ${fotosGesamt} Fotos. Eine so große Datei kann das iPhone überlasten.\n\nEmpfehlung: Abbrechen und die Protokolle einzeln exportieren (im Protokoll unter „Weitere Funktionen“).\n\nTrotzdem alles in eine Datei exportieren?`)) return;
+          }
           protokolle.sort((a, b) => (a.datum || '').localeCompare(b.datum || '') || a.id - b.id);
           const liste = [];
           for (const p of protokolle) {
@@ -431,7 +652,7 @@ document.addEventListener('alpine:init', () => {
         for (const e of eintraege) {
           const fotos = [];
           for (const b of e.fotos) fotos.push(await blobZuDataUrl(b));
-          const { id, protokollId, ...rest } = e;
+          const { id, protokollId, vorschauen, ...rest } = e;
           eaus.push({ ...rest, fotos });
         }
         const { id, anzahl, offen, ...prest } = p;

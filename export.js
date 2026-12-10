@@ -32,19 +32,19 @@ async function bildMasse(blob) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-/* Foto für das PDF auf max. 1200 px verkleinern (kleinere Datei) */
-async function pdfBild(blob) {
+/* Foto für PDF/Excel verkleinern (kleinere Datei, weniger Speicher auf dem iPhone) */
+async function pdfBild(blob, maxKante = 1000, qualitaet = 0.72) {
   const url = URL.createObjectURL(blob);
   try {
     const img = await new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => f(new Error('Foto nicht lesbar')); i.src = url; });
-    const faktor = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const faktor = Math.min(1, maxKante / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.round(img.naturalWidth * faktor), h = Math.round(img.naturalHeight * faktor);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
-    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.8));
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', qualitaet));
     c.width = c.height = 0;
     return { data: new Uint8Array(await b.arrayBuffer()), w, h };
   } finally { URL.revokeObjectURL(url); }
@@ -284,10 +284,9 @@ async function protokolleAlsExcel(liste) {
       const fotos = (e.fotos || []).slice(0, 3);
       if (fotos.length) r.height = 100;
       for (let j = 0; j < fotos.length; j++) {
-        const b = fotos[j];
-        const m = await bildMasse(b);
-        const g = einpassen(m.w, m.h, 132, 128);
-        const id = wb.addImage({ buffer: await b.arrayBuffer(), extension: (b.type || '').includes('png') ? 'png' : 'jpeg' });
+        const bild = await pdfBild(fotos[j], 1200, 0.8); // 1200 px reichen für Bericht und Re-Import
+        const g = einpassen(bild.w, bild.h, 132, 128);
+        const id = wb.addImage({ buffer: bild.data.buffer, extension: 'jpeg' });
         ws.addImage(id, { tl: { col: 7 + j + 0.05, row: zeile - 1 + 0.05 }, ext: { width: Math.round(g.w), height: Math.round(g.h) }, editAs: 'oneCell' });
       }
       zeile++;

@@ -1,6 +1,6 @@
 /* Service Worker: hält alle App-Dateien offline vor.
    Nach jeder Änderung an den App-Dateien VERSION erhöhen, damit die Geräte die neue Fassung laden. */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = 'baustellen-protokoll-' + VERSION;
 const DATEIEN = [
   './',
