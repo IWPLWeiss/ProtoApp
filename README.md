@@ -74,7 +74,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
   * Bei **Ort** werden bereits verwendete Orte vorgeschlagen.
 * **Priorität** (sicherheitsrelevant / technisch notwendig / kosmetisch) per Knopf wählen, **zuständigen Handwerker** aus der Liste wählen (Elektriker, Sanitär/Heizung, Maler/Gipser, Natursteinleger, Parkettleger, Glaser, Türen, Flaschner, Abdichtung/Dachdecker, Sonstige) und die **Maßnahme** ankreuzen (Rückbau, Reparatur oder Fertigstellen – immer nur eins). Nochmal antippen hebt die Auswahl auf.
 * **Mangel, ergänzt am**: optionales Datum im Eintrag, z. B. für später nachgetragene Mängel. Erscheint auch in Bericht, PDF und Excel.
-* **Neu ergänzte Mängel** (Link unten auf der Startseite): eigene Liste aller Punkte mit diesem Datum, über alle Protokolle oder nur für ein Projekt/Protokoll, als PDF oder Excel. Die Excel-Liste ist ein Auszug und lässt sich nicht wieder einlesen. Im einzelnen Protokoll gibt es dafür auch den Filter „nur neu ergänzte Mängel“.
+* **Neu ergänzte Mängel** (im Projektordner unter den Protokollen): eigene Liste der neu aufgenommenen Punkte (z. B. N.1) und aller Punkte mit diesem Datum aus den Protokollen des Ordners, als PDF oder Excel. Die Excel-Liste ist ein Auszug und lässt sich nicht wieder einlesen. Im einzelnen Protokoll gibt es dafür auch den Filter „nur neu ergänzte Mängel“.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
 * **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort, nach Priorität, nach Handwerker. Daneben ein **Filter** (alle / nur offene / nur erledigte / nur sicherheitsrelevante) und ein **Handwerker-Filter** – z. B. für ein PDF nur mit den Punkten des Elektrikers.
 * **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Vergebene Nummern sind dann geschützt und lassen sich nicht neu vergeben. Haben mehrere Protokolle denselben Vorsatz und liegen im selben Projektordner oder am selben Ort (z. B. eine Abnahme, nach Häusern aufgeteilt), bekommen neue Punkte die nächste freie Nummer über alle diese Protokolle.
@@ -123,7 +123,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v14';` hochzählen (`'v15'`, `'v16'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
+1. In `sw.js` die Zeile `const VERSION = 'v15';` hochzählen (`'v16'`, `'v17'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv (Versionsnummer unten auf der Startseite). Ihre Daten bleiben erhalten.
 
