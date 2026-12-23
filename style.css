@@ -248,3 +248,5 @@ label.angekreuzt { border-color: var(--pico-primary-background); background: #ff
 .ordner-zeile input { flex: none; width: 26px; height: 26px; margin: 0; }
 .ordner-zeile small { display: block; margin: 0; }
 .ordner-wahl > small { display: block; margin-top: .75rem; }
+.ergaenzt-karte { margin-top: 1.5rem; border-left: 4px solid var(--pico-primary); }
+.pille-anzahl { background: #eee; color: #333; }

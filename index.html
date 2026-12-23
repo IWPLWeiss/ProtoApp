@@ -94,7 +94,12 @@
           </button>
         </div>
       </template>
-      <p class="unten-link" x-show="ansicht === 'liste' && protokolle.length"><a href="#/ergaenzt" x-text="'Neu ergänzte Mängel (' + ergaenzt.length + ')'" data-test="ergaenzt-link"></a></p>
+      <template x-if="ansicht === 'ordner' && protokolleSichtbar.length">
+        <a class="karte ordner-karte ergaenzt-karte" :href="ordnerLink(ordner) + '/ergaenzt'" data-test="ergaenzt-link">
+          <div class="karte-haupt"><strong>Neu ergänzte Mängel</strong><small>gesammelt aus allen Protokollen dieses Ordners</small></div>
+          <span class="pille pille-anzahl" x-text="ergaenzt.length"></span>
+        </a>
+      </template>
       <p class="unten-link" x-show="ansicht === 'liste'"><a href="#/sicherung">Export / Import (Excel, Sicherung)</a></p>
       <p class="unten-link klein" x-show="ansicht === 'liste'" data-test="version" x-text="'Version ' + APP_VERSION.slice(1)"></p>
     </section>
@@ -406,13 +411,13 @@
     </section>
   </template>
 
-  <!-- ================= Neu ergänzte Mängel (über alle Protokolle) ================= -->
+  <!-- ================= Neu ergänzte Mängel eines Projektordners ================= -->
   <template x-if="ansicht === 'ergaenzt'">
     <section>
-      <p class="klein">Alle neu aufgenommenen Punkte (z. B. N.1) und alle Punkte, bei denen „Mangel, ergänzt am“ ausgefüllt ist.</p>
+      <p class="klein"><strong x-text="ordner"></strong><br>Alle neu aufgenommenen Punkte (z. B. N.1) aus den Protokollen dieses Projektordners und alle Punkte, bei denen „Mangel, ergänzt am“ ausgefüllt ist.</p>
       <label x-show="ergaenzt.length">Auswahl
         <select x-model="ergaenztWahl" data-test="ergaenzt-wahl">
-          <option value="alle">Alle Protokolle</option>
+          <option value="alle">Alle Protokolle des Ordners</option>
           <template x-for="w in ergaenztAuswahl" :key="w.wert"><option :value="w.wert" x-text="w.text"></option></template>
         </select>
       </label>

@@ -1,7 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
-const APP_VERSION = 'v14';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
+const APP_VERSION = 'v15';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -166,7 +166,7 @@ document.addEventListener('alpine:init', () => {
     neueReihe: '',            // Eingabefeld: Vorsatz für neu aufgenommene Punkte
     umbenennen: null,         // { id, titel } während ein Titel über den Stift geändert wird
     APP_VERSION,
-    ergaenzt: [],             // neu ergänzte Punkte aus allen Protokollen (ohne Fotos)
+    ergaenzt: [],             // neu ergänzte Punkte des geöffneten Projektordners (ohne Fotos)
     ergaenztWahl: 'alle',     // 'alle', 'ort:…' oder 'p:<Protokoll-ID>'
     GRENZE_MAX_EINTRAEGE, GRENZE_MAX_FOTOS,
     arbeitet: '',             // Text während Export/Import läuft
@@ -231,6 +231,7 @@ document.addEventListener('alpine:init', () => {
       if (['eintrag', 'bericht', 'protokollForm'].includes(this.ansicht) && this.aktuell) this.gehe('#/p/' + this.aktuell.id);
       else if (this.ansicht === 'protokoll' && this.aktuell) this.gehe(ordnerLink(this.aktuell.ordner));
       else if (this.ansicht === 'protokollForm') this.gehe(ordnerLink(this.pform.ordner));
+      else if (this.ansicht === 'ergaenzt') this.gehe(ordnerLink(this.ordner));
       else if (this.ansicht === 'ordnerForm') this.gehe(ordnerLink(this.oform.alt));
       else this.gehe('#/');
     },
@@ -250,12 +251,9 @@ document.addEventListener('alpine:init', () => {
           if (!o) { this.toast('Projektordner nicht gefunden.'); this.gehe('#/'); return; }
           if (teile[2] === 'neu') { await this.neuesProtokollForm(o.name); return; }
           if (teile[2] === 'bearbeiten') { await this.ordnerForm(o.name); return; }
-          this.ordner = o.name;
-          this.ansicht = 'ordner'; return;
-        }
-        if (teile[0] === 'ergaenzt') {
-          this.ladeErgaenzte(await db.protokolle.toArray(), await db.eintraege.toArray());
-          this.ansicht = 'ergaenzt'; return;
+          if (this.ordner !== o.name) { this.ordner = o.name; this.ergaenztWahl = 'alle'; }
+          await this.ladeErgaenzte();
+          this.ansicht = teile[2] === 'ergaenzt' ? 'ergaenzt' : 'ordner'; return;
         }
         if (teile[0] === 'sicherung') { this.ansicht = 'sicherung'; return; }
         if (teile[0] === 'p') {
@@ -295,7 +293,6 @@ document.addEventListener('alpine:init', () => {
       }
       liste.sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || b.id - a.id);
       this.protokolle = liste;
-      this.ladeErgaenzte(liste, alle);
       // Auch Ordner anzeigen, die nur ein Protokoll nennt (z. B. nach einem Import): so ist nie ein Protokoll versteckt
       const ordner = new Map((await db.ordner.toArray()).map(o => [o.name, { name: o.name, anzahl: 0, offen: 0 }]));
       for (const p of liste) {
@@ -358,10 +355,11 @@ document.addEventListener('alpine:init', () => {
       this.toast('Projektordner aufgelöst.');
       this.gehe('#/');
     },
-    /* Neu ergänzte Mängel aller Protokolle, geordnet nach Ort/Projekt und Nummer.
+    /* Neu ergänzte Mängel des geöffneten Projektordners, geordnet nach Ort/Projekt und Nummer.
        Steht ein Punkt auch in einem Folgeprotokoll, zählt nur der neueste Stand. */
-    ladeErgaenzte(protokolle, eintraege) {
-      const nachId = new Map(protokolle.map(p => [p.id, p]));
+    async ladeErgaenzte() {
+      const nachId = new Map((await db.protokolle.toArray()).filter(p => p.ordner === this.ordner).map(p => [p.id, p]));
+      const eintraege = await db.eintraege.where('protokollId').anyOf([...nachId.keys()]).toArray();
       const punkte = new Map();
       for (const e of eintraege) {
         const p = nachId.get(e.protokollId);
@@ -373,24 +371,22 @@ document.addEventListener('alpine:init', () => {
         punkte.set(schluessel, { e, p, ort });
       }
       this.ergaenzt = [...punkte.values()].filter(x => istErgaenzt(x.e)).map(({ e, p, ort }) => ({
-        id: e.id, protokollId: p.id, protokollTitel: p.titel, ordner: p.ordner || '', projekt: ort, nr: e.nr, vorsatz: e.vorsatz || '', nrAnzeige: p.nrVorsatz ? punktNr(e, p) : e.nr + '.',
+        id: e.id, protokollId: p.id, protokollTitel: p.titel, projekt: ort, nr: e.nr, vorsatz: e.vorsatz || '', nrAnzeige: p.nrVorsatz ? punktNr(e, p) : e.nr + '.',
         titel: e.titel, ort: e.ort || '', status: e.status, ergaenztAm: e.ergaenztAm || '', datum: e.datum
-      })).sort((a, b) => a.ordner.localeCompare(b.ordner, 'de') || a.projekt.localeCompare(b.projekt, 'de') || nrVergleich(a, b) || a.protokollId - b.protokollId);
+      })).sort((a, b) => a.projekt.localeCompare(b.projekt, 'de') || nrVergleich(a, b) || a.protokollId - b.protokollId);
       if (this.ergaenztWahl !== 'alle' && !this.ergaenztAuswahl.some(w => w.wert === this.ergaenztWahl)) this.ergaenztWahl = 'alle';
     },
     get ergaenztAuswahl() {
       const orte = [...new Set(this.ergaenzt.map(e => e.projekt).filter(Boolean))];
       const einzeln = new Map(this.ergaenzt.map(e => [e.protokollId, e.protokollTitel]));
-      const ordner = [...new Set(this.ergaenzt.map(e => e.ordner).filter(Boolean))];
       return [
-        ...ordner.map(o => ({ wert: 'ordner:' + o, text: 'Projektordner: ' + o })),
-        ...orte.map(o => ({ wert: 'ort:' + o, text: 'Ort / Projekt: ' + o })),
+        ...(orte.length > 1 ? orte : []).map(o => ({ wert: 'ort:' + o, text: 'Ort / Projekt: ' + o })),
         ...[...einzeln].map(([id, titel]) => ({ wert: 'p:' + id, text: 'Nur ' + titel }))
       ];
     },
     get ergaenztSichtbar() {
       const w = this.ergaenztWahl;
-      return this.ergaenzt.filter(e => w === 'alle' || w === 'ordner:' + e.ordner || w === 'ort:' + e.projekt || w === 'p:' + e.protokollId);
+      return this.ergaenzt.filter(e => w === 'alle' || w === 'ort:' + e.projekt || w === 'p:' + e.protokollId);
     },
     async ergaenztExport(art) {
       if (this.arbeitet || !this.ergaenztSichtbar.length) return;
@@ -404,11 +400,11 @@ document.addEventListener('alpine:init', () => {
         }
         const w = this.ergaenztWahl;
         const p = {
-          titel: 'Neu ergänzte Mängel' + (w.startsWith('p:') ? ' – ' + eintraege[0].protokollTitel : ''),
+          titel: 'Neu ergänzte Mängel – ' + (w.startsWith('p:') ? eintraege[0].protokollTitel : this.ordner),
           datum: heuteISO(), ort: [...new Set(this.ergaenztSichtbar.map(e => e.projekt).filter(Boolean))].join('; '), auszug: true
         };
         const blob = art === 'pdf' ? await protokollAlsPdf(p, eintraege, '') : await protokolleAlsExcel([{ p, eintraege }]);
-        this.dateiBereitstellen(blob, `neu-ergaenzte-maengel-${heuteISO()}.${art === 'pdf' ? 'pdf' : 'xlsx'}`, `${eintraege.length} Punkte, ${eintraege.reduce((s, e) => s + e.fotos.length, 0)} Fotos`);
+        this.dateiBereitstellen(blob, `neu-ergaenzte-maengel-${dateinameSicher(this.ordner)}-${heuteISO()}.${art === 'pdf' ? 'pdf' : 'xlsx'}`, `${eintraege.length} Punkte, ${eintraege.reduce((s, e) => s + e.fotos.length, 0)} Fotos`);
       } catch (e) {
         console.error(e);
         this.toast('Export fehlgeschlagen: ' + e.message);
@@ -471,7 +467,7 @@ document.addEventListener('alpine:init', () => {
         await db.protokolle.delete(p.id);
       });
       this.toast('Protokoll gelöscht.');
-      if (protokoll) await this.ladeProtokolle(); else this.gehe(ordnerLink(p.ordner));
+      if (protokoll) { await this.ladeProtokolle(); if (this.ansicht === 'ordner') await this.ladeErgaenzte(); } else this.gehe(ordnerLink(p.ordner));
     },
 
     /* Protokolle mit gleichem Nummern-Vorsatz und gleichem Projektordner oder Ort gehören zusammen (z. B. eine Abnahme,
