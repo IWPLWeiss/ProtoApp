@@ -20,9 +20,13 @@ function ausListe(wert, liste, ersatz) {
    Gespeichert bleibt nr eine Zahl (Sortierung: 2.9 vor 2.10), der Vorsatz gilt für das ganze Protokoll. */
 function vorsatzNormal(v) {
   const t = String(v || '').trim();
-  return /\d$/.test(t) ? t + '.' : t;
+  return /[\p{L}\d]$/u.test(t) ? t + '.' : t;
 }
-function nrText(nr, p) { return ((p && p.nrVorsatz) || '') + nr; }
+/* Angezeigte Nummer eines Eintrags. Neu aufgenommene Punkte können eine eigene Reihe haben (e.vorsatz, z. B. „3.“ oder „N.“),
+   sonst gilt der Vorsatz des Protokolls. */
+function punktNr(e, p) { return (e.vorsatz || (p && p.nrVorsatz) || '') + e.nr; }
+/* Reihenfolge nach Nummer: erst die Originalpunkte, dann die neue Reihe */
+function nrVergleich(a, b) { return (a.vorsatz ? 1 : 0) - (b.vorsatz ? 1 : 0) || (a.vorsatz || '').localeCompare(b.vorsatz || '', 'de') || a.nr - b.nr; }
 
 const geladeneSkripte = {};
 function ladeSkript(src) {
@@ -139,7 +143,7 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
     const tx = fotos.length ? RAND + FOTO_B + ABSTAND : RAND;
     const tb = 210 - RAND - tx;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
-    const tZeilen = doc.splitTextToSize(`${e.nrAnzeige || nrText(e.nr, p) + (p.nrVorsatz ? '' : '.')} ${e.titel || ''}`, tb);
+    const tZeilen = doc.splitTextToSize(`${e.nrAnzeige || punktNr(e, p) + (p.nrVorsatz ? '' : '.')} ${e.titel || ''}`, tb);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
     const meta = [e.protokollTitel ? 'Protokoll: ' + e.protokollTitel : '', e.ort ? 'Ort: ' + e.ort : '', e.gewerk ? 'Handwerker: ' + e.gewerk : '', e.massnahme ? 'Maßnahme: ' + e.massnahme : '',
       'Erfasst: ' + datumDE(e.datum), e.ergaenztAm ? 'Mangel, ergänzt am: ' + datumDE(e.ergaenztAm) : '', e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
@@ -283,6 +287,11 @@ async function protokolleAlsExcel(liste) {
       if (v instanceof Date) r.getCell(2).numFmt = 'dd.mm.yyyy';
       r.getCell(2).alignment = { horizontal: 'left' };
     });
+    if (p.nrVorsatz && p.nrVorsatzNeu) {
+      const r = ws.getRow(5);
+      r.getCell(3).value = 'neue Punkte'; r.getCell(3).font = { bold: true };
+      r.getCell(4).value = p.nrVorsatzNeu;
+    }
     ws.getRow(1).getCell(2).font = { bold: true, size: 14 };
     ws.getRow(4).getCell(1).font = { color: { argb: 'FF999999' }, size: 8 };
     ws.getRow(4).getCell(2).font = { color: { argb: 'FF999999' }, size: 8 };
@@ -308,7 +317,7 @@ async function protokolleAlsExcel(liste) {
     let zeile = KOPFZEILE + 1;
     for (const e of eintraege) {
       const r = ws.getRow(zeile);
-      r.values = [e.nrAnzeige || (p.nrVorsatz ? nrText(e.nr, p) : e.nr), e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
+      r.values = [e.nrAnzeige || (p.nrVorsatz ? punktNr(e, p) : e.nr), e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
         e.prioritaet || '', e.gewerk || '', e.massnahme || '',
         alsExcelDatum(e.datum, true), alsExcelDatum(e.erledigtAm, false), alsExcelDatum(e.ergaenztAm, false), null, null, null, p.auszug ? '' : e.uid || ''];
       if (p.auszug) {
@@ -359,6 +368,7 @@ async function excelLesen(arrayBuffer) {
       const a = zellText(ws.getRow(n).getCell(1).value).trim();
       if (/^nr\.?$/i.test(a)) { kopfZeile = n; break; }
       if (a) meta[a.toLowerCase()] = ws.getRow(n).getCell(2).value;
+      if (/^nummern-vorsatz$/i.test(a)) meta['vorsatz neue punkte'] = ws.getRow(n).getCell(4).value;
     }
     if (!kopfZeile) continue;
     if (zellText(meta['kennung']).trim() === AUSZUG) { auszug = true; continue; }
@@ -390,6 +400,7 @@ async function excelLesen(arrayBuffer) {
     }
 
     const nrVorsatz = vorsatzNormal(zellText(meta['nummern-vorsatz']));
+    const nrVorsatzNeu = nrVorsatz ? vorsatzNormal(zellText(meta['vorsatz neue punkte'])) : '';
     const eintraege = [];
     for (let n = kopfZeile + 1; n <= ws.rowCount; n++) {
       const r = ws.getRow(n);
@@ -398,10 +409,13 @@ async function excelLesen(arrayBuffer) {
       const beschreibung = zellText(wert('beschreibung')).trim();
       if (!titel && !beschreibung) continue;
       const nrRoh = zellText(wert('nr')).trim();
-      const nr = parseInt(nrVorsatz && nrRoh.startsWith(nrVorsatz) ? nrRoh.slice(nrVorsatz.length) : nrRoh, 10);
+      const teile = nrVorsatz && nrRoh.match(/^(.*?)(\d+)$/); // „3.12“ -> „3.“ und 12
+      const nr = parseInt(teile ? teile[2] : nrRoh, 10);
+      const vorsatz = teile && teile[1] !== nrVorsatz ? teile[1] : '';
       const fotos = (bilderJeZeile[n] || []).sort((a, b) => a.spalte - b.spalte).slice(0, 3).map(x => x.blob);
       eintraege.push({
         nr: Number.isFinite(nr) ? nr : eintraege.length + 1,
+        ...(vorsatz ? { vorsatz } : {}),
         titel: titel || '(ohne Titel)',
         ort: zellText(wert('ort')).trim(),
         beschreibung,
@@ -423,6 +437,7 @@ async function excelLesen(arrayBuffer) {
       ort: zellText(meta['ort / projekt'] || meta['ort'] || meta['projekt']).trim(),
       uid: zellText(meta['kennung']).trim() || undefined,
       ...(nrVorsatz ? { nrVorsatz } : {}),
+      ...(nrVorsatzNeu ? { nrVorsatzNeu } : {}),
       eintraege
     });
   }
