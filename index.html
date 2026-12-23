@@ -30,7 +30,7 @@
     ansicht === 'sicherung' ? 'Export / Import' :
     ansicht === 'ergaenzt' ? 'Neu ergänzte Mängel' :
     ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
-    ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + nrText(form.nr, aktuell) : 'Neuer Eintrag') :
+    ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + punktNr(form, aktuell) : 'Neuer Eintrag') :
     ansicht === 'bericht' ? 'Bericht' :
     (aktuell ? aktuell.titel : '')"></h1>
   <template x-if="ansicht === 'protokoll' && aktuell && !umbenennen">
@@ -100,6 +100,10 @@
         <input type="text" x-model="pform.nrVorsatz" placeholder="z. B. 2." autocomplete="off" data-test="vorsatz">
         <small>Mit „2.“ heißen die Punkte 2.1, 2.2, 2.3 … – passend zur Nummerierung eines fremden Protokolls. Vergebene Nummern sind dann geschützt.</small>
       </label>
+      <label x-show="(pform.nrVorsatz || '').trim()">Vorsatz für neue Punkte (optional)
+        <input type="text" x-model="pform.nrVorsatzNeu" placeholder="z. B. N." autocomplete="off" data-test="vorsatz-neu">
+        <small>Neu aufgenommene Punkte bekommen dann eine eigene Reihe, z. B. N.1, N.2 … Leer: Sie laufen in der bisherigen Reihe weiter. Gilt für alle Protokolle mit gleichem Ort und Nummern-Vorsatz.</small>
+      </label>
       <div class="aktionsleiste">
         <button type="submit">Speichern</button>
       </div>
@@ -119,6 +123,16 @@
         <span x-show="aktuell.ort" x-text="'· ' + aktuell.ort"></span>
         <span x-text="'· ' + eintraege.length + ' Einträge, ' + anzahlOffen + ' offen'"></span>
       </div>
+
+      <template x-if="aktuell.nrVorsatz && aktuell.nrVorsatzNeu === undefined && eintraege.length">
+        <form class="hinweis-reihe" @submit.prevent="neueReiheSetzen(aktuell, neueReihe)" data-test="reihe">
+          <strong>Eigene Nummern für neue Mängel</strong>
+          <p>Womit sollen neu aufgenommene Punkte beginnen? Die vorhandenen Nummern aus dem Originalprotokoll bleiben unverändert.</p>
+          <input type="text" x-model="neueReihe" aria-label="Vorsatz für neue Punkte" autocomplete="off" required>
+          <button type="submit" x-text="'Neue Punkte ab ' + vorsatzNormal(neueReihe) + '1'"></button>
+          <button type="button" class="secondary outline" @click="neueReiheSetzen(aktuell, '')">Nein, in der bisherigen Reihe weiterzählen</button>
+        </form>
+      </template>
 
       <template x-if="protokollGross">
         <div class="warnung" :class="protokollVoll && 'warnung-voll'" data-test="grenze">
@@ -165,7 +179,7 @@
               <div class="vorschau vorschau-leer">kein Foto</div>
             </template>
             <div class="eintrag-text">
-              <strong><span class="nr" x-text="nrText(e.nr, aktuell)"></span> <span x-text="e.titel"></span></strong>
+              <strong><span class="nr" x-text="punktNr(e, aktuell)"></span> <span x-text="e.titel"></span></strong>
               <small x-show="e.ort" x-text="e.ort"></small>
               <span class="etiketten" x-show="e.prioritaet || e.gewerk || e.massnahme">
                 <span class="etikett" :class="e.prioritaet === 'sicherheitsrelevant' && 'etikett-sicherheit'" x-show="e.prioritaet" x-text="e.prioritaet"></span>
@@ -206,7 +220,7 @@
   <template x-if="ansicht === 'eintrag'">
     <form @submit.prevent="eintragSpeichern()" class="eintrag-form">
       <div class="nr-zeile">
-        <label class="nr-feld"><span x-text="'Nr. ' + (aktuell?.nrVorsatz || '')"></span>
+        <label class="nr-feld"><span x-text="'Nr. ' + (form.vorsatz || aktuell?.nrVorsatz || '')"></span>
           <input type="number" inputmode="numeric" min="1" x-model.number="form.nr" :readonly="!!(form.id && aktuell?.nrVorsatz)" data-test="nr">
         </label>
         <div class="status-wahl" aria-label="Status">
@@ -322,7 +336,7 @@
               <template x-for="u in (fotoUrls[e.id] || [])" :key="u"><img :src="u" alt="" loading="lazy" decoding="async"></template>
             </div>
             <div class="bericht-text">
-              <h2><span x-text="nrText(e.nr, aktuell) + (aktuell?.nrVorsatz ? '' : '.')"></span> <span x-text="e.titel"></span></h2>
+              <h2><span x-text="punktNr(e, aktuell) + (aktuell?.nrVorsatz ? '' : '.')"></span> <span x-text="e.titel"></span></h2>
               <p class="bericht-meta">
                 <span class="bericht-status" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'" x-text="e.status === 'erledigt' ? 'erledigt' : 'offen'"></span>
                 <span x-show="e.prioritaet" :class="e.prioritaet === 'sicherheitsrelevant' && 'text-rot'" x-text="'Priorität: ' + e.prioritaet"></span>

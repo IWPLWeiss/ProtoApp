@@ -233,3 +233,8 @@ label.ankreuzen { gap: .35rem; font-size: .86rem; padding: 0 .25rem; }
 label.ankreuzen input { margin: 0; width: 1.25rem; height: 1.25rem; flex: none; }
 label.ankreuzen input:checked { background-color: var(--pico-primary-background); border-color: var(--pico-primary-background); }
 label.angekreuzt { border-color: var(--pico-primary-background); background: #fff7ed; font-weight: 600; }
+
+.hinweis-reihe { background: #fff; border: 2px solid var(--pico-primary-border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+.hinweis-reihe p { margin: .4rem 0 .75rem; }
+.hinweis-reihe input { margin-bottom: .5rem; }
+.hinweis-reihe button { width: 100%; margin: 0 0 .5rem; min-height: 48px; font-size: 1rem; }

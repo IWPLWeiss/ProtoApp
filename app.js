@@ -1,7 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
-const APP_VERSION = 'v12';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
+const APP_VERSION = 'v13';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -148,6 +148,7 @@ document.addEventListener('alpine:init', () => {
     entwurfTimer: null,
     speicherWarnung: '',
     neueFassung: false,
+    neueReihe: '',            // Eingabefeld: Vorsatz für neu aufgenommene Punkte
     umbenennen: null,         // { id, titel } während ein Titel über den Stift geändert wird
     APP_VERSION,
     ergaenzt: [],             // Punkte mit „Mangel, ergänzt am“ aus allen Protokollen (ohne Fotos)
@@ -236,6 +237,7 @@ document.addEventListener('alpine:init', () => {
           this.aktuell = p;
           if (teile[2] === 'bearbeiten') { this.pform = { ...p }; this.ansicht = 'protokollForm'; return; }
           await this.ladeEintraege();
+          this.neueReihe = 'N.'; // Vorschlag für neu aufgenommene Punkte: N.1, N.2 …
           if (!teile[2]) { this.ansicht = 'protokoll'; return; }
           if (teile[2] === 'neu') { await this.neuerEintragForm(); return; }
           if (teile[2] === 'e') { await this.eintragBearbeitenForm(Number(teile[3])); return; }
@@ -276,15 +278,15 @@ document.addEventListener('alpine:init', () => {
         const p = nachId.get(e.protokollId);
         if (!p) continue;
         const ort = (p.ort || '').trim();
-        const schluessel = p.nrVorsatz ? JSON.stringify([ort.toLowerCase(), p.nrVorsatz, e.nr]) : (e.quelleUid || e.uid);
+        const schluessel = p.nrVorsatz ? JSON.stringify([ort.toLowerCase(), p.nrVorsatz, e.vorsatz || '', e.nr]) : (e.quelleUid || e.uid);
         const vorher = punkte.get(schluessel);
         if (vorher && vorher.p.id > p.id) continue;
         punkte.set(schluessel, { e, p, ort });
       }
       this.ergaenzt = [...punkte.values()].filter(x => x.e.ergaenztAm).map(({ e, p, ort }) => ({
-        id: e.id, protokollId: p.id, protokollTitel: p.titel, projekt: ort, nr: e.nr, nrAnzeige: p.nrVorsatz ? nrText(e.nr, p) : e.nr + '.',
+        id: e.id, protokollId: p.id, protokollTitel: p.titel, projekt: ort, nr: e.nr, vorsatz: e.vorsatz || '', nrAnzeige: p.nrVorsatz ? punktNr(e, p) : e.nr + '.',
         titel: e.titel, ort: e.ort || '', status: e.status, ergaenztAm: e.ergaenztAm
-      })).sort((a, b) => a.projekt.localeCompare(b.projekt, 'de') || a.nr - b.nr || a.protokollId - b.protokollId);
+      })).sort((a, b) => a.projekt.localeCompare(b.projekt, 'de') || nrVergleich(a, b) || a.protokollId - b.protokollId);
       if (this.ergaenztWahl !== 'alle' && !this.ergaenztAuswahl.some(w => w.wert === this.ergaenztWahl)) this.ergaenztWahl = 'alle';
     },
     get ergaenztAuswahl() {
@@ -325,18 +327,21 @@ document.addEventListener('alpine:init', () => {
     },
     neuesProtokollForm() {
       this.aktuell = null;
-      this.pform = { titel: '', datum: heuteISO(), ort: '', nrVorsatz: '' };
+      this.pform = { titel: '', datum: heuteISO(), ort: '', nrVorsatz: '', nrVorsatzNeu: '' };
       this.ansicht = 'protokollForm';
     },
     async protokollSpeichern() {
       const titel = (this.pform.titel || '').trim();
       if (!titel) { this.toast('Bitte einen Titel eingeben.'); return; }
       const daten = { titel, datum: this.pform.datum || heuteISO(), ort: (this.pform.ort || '').trim(), nrVorsatz: vorsatzNormal(this.pform.nrVorsatz) };
+      const neu = vorsatzNormal(this.pform.nrVorsatzNeu);
       if (this.pform.id) {
         await db.protokolle.update(this.pform.id, { ...daten, geaendert: new Date().toISOString() });
+        const p = await db.protokolle.get(this.pform.id);
+        if (p.nrVorsatz && this.pform.nrVorsatzNeu !== undefined && neu !== p.nrVorsatzNeu) await this.neueReiheSetzen(p, neu);
         this.gehe('#/p/' + this.pform.id);
       } else {
-        const id = await db.protokolle.add({ ...daten, uid: neueUid(), erstellt: new Date().toISOString() });
+        const id = await db.protokolle.add({ ...daten, nrVorsatzNeu: neu === daten.nrVorsatz ? '' : neu, uid: neueUid(), erstellt: new Date().toISOString() });
         this.gehe('#/p/' + id);
       }
     },
@@ -374,23 +379,61 @@ document.addEventListener('alpine:init', () => {
     },
 
     /* Protokolle mit gleichem Nummern-Vorsatz und gleichem Ort gehören zusammen (z. B. eine Abnahme, nach Häusern
-       aufgeteilt). Ihre Nummern sind gemeinsam eindeutig; nrMax merkt sich die höchste je vergebene Nummer. */
+       aufgeteilt). Ihre Nummern sind gemeinsam eindeutig; nrMax und nrMaxNeu merken sich die höchste je vergebene Nummer
+       der Originalreihe bzw. der Reihe für neue Punkte (nrVorsatzNeu, z. B. „3.“ oder „N.“). */
     async nrVerbund(p) {
       if (!p.nrVorsatz) return [p];
       const ort = x => (x.ort || '').trim().toLowerCase();
       const alle = await db.protokolle.toArray();
       return alle.filter(x => x.id === p.id || (x.nrVorsatz === p.nrVorsatz && ort(x) === ort(p)));
     },
-    async nrImVerbund(p) {
+    /* Vergebene und höchste Nummer einer Reihe: vorsatz '' = Originalreihe */
+    async nrImVerbund(p, vorsatz = p.nrVorsatz ? p.nrVorsatzNeu || '' : '') {
       const verbund = await this.nrVerbund(p);
       const nrn = [];
-      await db.eintraege.where('protokollId').anyOf(verbund.map(x => x.id)).each(e => { nrn.push(e.nr || 0); });
-      return { nrn, max: Math.max(0, ...nrn, ...verbund.map(x => (p.nrVorsatz && x.nrMax) || 0)) };
+      await db.eintraege.where('protokollId').anyOf(verbund.map(x => x.id)).each(e => { if ((e.vorsatz || '') === vorsatz) nrn.push(e.nr || 0); });
+      const gemerkt = x => !p.nrVorsatz ? 0 : !vorsatz ? x.nrMax || 0 : x.nrVorsatzNeu === vorsatz ? x.nrMaxNeu || 0 : 0;
+      return { nrn, vorsatz, max: Math.max(0, ...nrn, ...verbund.map(gemerkt)) };
     },
     async nrMerken(p) {
       if (!p || !p.nrVorsatz) return;
-      const { max } = await this.nrImVerbund(p);
-      for (const x of await this.nrVerbund(p)) await db.protokolle.update(x.id, { nrMax: max });
+      const nrMax = (await this.nrImVerbund(p, '')).max;
+      const nrMaxNeu = p.nrVorsatzNeu ? (await this.nrImVerbund(p, p.nrVorsatzNeu)).max : 0;
+      for (const x of await this.nrVerbund(p)) await db.protokolle.update(x.id, { nrMax, nrMaxNeu });
+    },
+    /* Legt für alle zusammengehörigen Protokolle fest, wie neue Punkte nummeriert werden. Originalnummern bleiben unberührt.
+       Neue Punkte, die schon unter einer anderen Nummer laufen, werden nur nach Rückfrage umgestellt. */
+    async neueReiheSetzen(p, eingabe) {
+      let neu = vorsatzNormal(eingabe);
+      if (neu === p.nrVorsatz) neu = '';
+      const verbund = await this.nrVerbund(p);
+      if (neu) {
+        const ersterTag = verbund.map(x => x.datum || '').sort()[0];
+        const tag = iso => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+        const spaeter = [];
+        await db.eintraege.where('protokollId').anyOf(verbund.map(x => x.id)).each(({ id, nr, vorsatz, datum }) => {
+          if (vorsatz ? vorsatz !== neu : ersterTag && datum && tag(datum) > ersterTag) spaeter.push({ id, nr, vorsatz, datum });
+        });
+        spaeter.sort(nrVergleich);
+        let { max } = await this.nrImVerbund(p, neu);
+        const zuordnung = new Map(); // alte Nummer -> neue; Kopien in Folgeprotokollen behalten dieselbe
+        for (const e of spaeter) { const alt = punktNr(e, p); if (!zuordnung.has(alt)) zuordnung.set(alt, ++max); }
+        if (zuordnung.size) {
+          const zeilen = [...zuordnung].map(([alt, nr]) => `${alt} wird ${neu}${nr}`);
+          const text = zeilen.slice(0, 12).join('\n') + (zeilen.length > 12 ? `\n… und ${zeilen.length - 12} weitere` : '');
+          if (confirm(`Es gibt schon neu aufgenommene Punkte. Sollen diese die neuen Nummern bekommen?\n\n${text}\n\nAbbrechen: Diese Punkte behalten ihre Nummern.`)) {
+            await db.transaction('rw', db.eintraege, async () => {
+              for (const e of spaeter) await db.eintraege.update(e.id, { nr: zuordnung.get(punktNr(e, p)), vorsatz: neu });
+            });
+          }
+        }
+      }
+      for (const x of verbund) await db.protokolle.update(x.id, { nrVorsatzNeu: neu });
+      if (this.aktuell && this.aktuell.id === p.id) {
+        this.aktuell = await db.protokolle.get(p.id);
+        await this.ladeEintraege();
+      }
+      this.toast(neu ? `Neue Punkte beginnen jetzt mit ${neu}` : 'Neue Punkte laufen in der bisherigen Reihe weiter.');
     },
 
     /* ---------- Einträge ---------- */
@@ -441,9 +484,10 @@ document.addEventListener('alpine:init', () => {
       this.arbeitet = 'Neues Protokoll wird angelegt …';
       try {
         let neueId;
-        const nrMax = alt.nrVorsatz ? (await this.nrImVerbund(alt)).max : 0;
+        const nrMax = alt.nrVorsatz ? (await this.nrImVerbund(alt, '')).max : 0;
+        const nrMaxNeu = alt.nrVorsatz && alt.nrVorsatzNeu ? (await this.nrImVerbund(alt, alt.nrVorsatzNeu)).max : 0;
         await db.transaction('rw', db.protokolle, db.eintraege, async () => {
-          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', nrMax, erstellt: new Date().toISOString() });
+          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', ...(alt.nrVorsatzNeu !== undefined ? { nrVorsatzNeu: alt.nrVorsatzNeu } : {}), nrMax, nrMaxNeu, erstellt: new Date().toISOString() });
           let k = 0;
           for (const o of offene) {
             const e = await db.eintraege.get(o.id);
@@ -465,17 +509,17 @@ document.addEventListener('alpine:init', () => {
     sortiert(liste) {
       const l = [...liste];
       const s = this.sortierung;
-      if (s === 'manuell') l.sort((a, b) => a.sort - b.sort || a.nr - b.nr);
-      else if (s === 'nr') l.sort((a, b) => a.nr - b.nr);
-      else if (s === 'status') l.sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || a.nr - b.nr);
+      if (s === 'manuell') l.sort((a, b) => a.sort - b.sort || nrVergleich(a, b));
+      else if (s === 'nr') l.sort((a, b) => nrVergleich(a, b));
+      else if (s === 'status') l.sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || nrVergleich(a, b));
       else if (s === 'neueste') l.sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || b.nr - a.nr);
-      else if (s === 'ort') l.sort((a, b) => (a.ort || '').localeCompare(b.ort || '', 'de') || a.nr - b.nr);
+      else if (s === 'ort') l.sort((a, b) => (a.ort || '').localeCompare(b.ort || '', 'de') || nrVergleich(a, b));
       else if (s === 'prioritaet') {
         const rang = e => { const i = PRIORITAETEN.indexOf(e.prioritaet); return i < 0 ? 9 : i; };
-        l.sort((a, b) => rang(a) - rang(b) || a.nr - b.nr);
+        l.sort((a, b) => rang(a) - rang(b) || nrVergleich(a, b));
       } else if (s === 'gewerk') {
         const rang = e => { const i = GEWERKE.indexOf(e.gewerk); return i < 0 ? 99 : i; };
-        l.sort((a, b) => rang(a) - rang(b) || a.nr - b.nr);
+        l.sort((a, b) => rang(a) - rang(b) || nrVergleich(a, b));
       }
       return l;
     },
@@ -527,7 +571,7 @@ document.addEventListener('alpine:init', () => {
           schluessel: 'aktuell',
           protokollId: f.protokollId,
           eintragId: f.id || null,
-          daten: { nr: f.nr, titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, prioritaet: f.prioritaet || '', gewerk: f.gewerk || '', massnahme: f.massnahme || '', ergaenztAm: f.ergaenztAm || '', datum: f.datum, erledigtAm: f.erledigtAm || null },
+          daten: { nr: f.nr, vorsatz: f.vorsatz || '', titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, prioritaet: f.prioritaet || '', gewerk: f.gewerk || '', massnahme: f.massnahme || '', ergaenztAm: f.ergaenztAm || '', datum: f.datum, erledigtAm: f.erledigtAm || null },
           fotos: f.fotos.map(x => blobSpeicher.get(x.url)).filter(Boolean),
           start: this.formStart,
           zeit: new Date().toISOString()
@@ -557,10 +601,11 @@ document.addEventListener('alpine:init', () => {
         this.gehe('#/p/' + this.aktuell.id); return;
       }
       this.leereFormFotos();
-      const nr = (await this.nrImVerbund(this.aktuell)).max + 1;
+      const reihe = await this.nrImVerbund(this.aktuell);
+      const nr = reihe.max + 1;
       // Ort aus dem zuletzt angelegten Eintrag übernehmen
       const letzter = this.eintraege.reduce((m, e) => (!m || e.id > m.id ? e : m), null);
-      this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', ergaenztAm: '', datum: new Date().toISOString(), fotos: [] };
+      this.form = { id: null, protokollId: this.aktuell.id, nr, vorsatz: reihe.vorsatz, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', ergaenztAm: '', datum: new Date().toISOString(), fotos: [] };
       this.formStart = this.formFingerabdruck();
       this.formAktiv = true;
       this.ansicht = 'eintrag';
@@ -636,6 +681,7 @@ document.addEventListener('alpine:init', () => {
         massnahme: MASSNAHMEN.includes(f.massnahme) ? f.massnahme : '',
         ergaenztAm: f.ergaenztAm || '',   // Tag JJJJ-MM-TT oder leer
         nr: Number(f.nr) || 1,
+        vorsatz: f.vorsatz || '',
         fotos, vorschauen,
         geaendert: new Date().toISOString()
       };
@@ -663,9 +709,9 @@ document.addEventListener('alpine:init', () => {
       if (this.speichert || this.fotoLaedt) return;
       if (!(this.form.titel || '').trim()) { this.toast('Bitte einen Titel eingeben.'); return; }
       if (!this.form.id && this.aktuell.nrVorsatz) {
-        const { nrn, max } = await this.nrImVerbund(this.aktuell);
+        const { nrn, max } = await this.nrImVerbund(this.aktuell, this.form.vorsatz || '');
         if (nrn.includes(Number(this.form.nr) || 1)) {
-          this.toast(`Nr. ${nrText(this.form.nr, this.aktuell)} ist schon vergeben. Nächste freie Nummer: ${nrText(max + 1, this.aktuell)}`); return;
+          this.toast(`Nr. ${punktNr(this.form, this.aktuell)} ist schon vergeben. Nächste freie Nummer: ${punktNr({ ...this.form, nr: max + 1 }, this.aktuell)}`); return;
         }
       }
       this.speichert = true;
@@ -687,7 +733,7 @@ document.addEventListener('alpine:init', () => {
     },
     async eintragLoeschen() {
       if (!this.form.id) return;
-      if (!confirm(`Eintrag Nr. ${nrText(this.form.nr, this.aktuell)} „${this.form.titel}“ löschen?`)) return;
+      if (!confirm(`Eintrag Nr. ${punktNr(this.form, this.aktuell)} „${this.form.titel}“ löschen?`)) return;
       this.formAktiv = false;
       await this.entwurfLoeschen();
       await this.nrMerken(this.aktuell);
@@ -709,7 +755,7 @@ document.addEventListener('alpine:init', () => {
       const j = i + richtung;
       if (j < 0 || j >= l.length) return;
       // Sortierwerte normalisieren, dann tauschen
-      const alle = [...this.eintraege].sort((a, b) => a.sort - b.sort || a.nr - b.nr);
+      const alle = [...this.eintraege].sort((a, b) => a.sort - b.sort || nrVergleich(a, b));
       alle.forEach((x, k) => { x.sort = k + 1; });
       const a = l[i], b = l[j];
       [a.sort, b.sort] = [b.sort, a.sort];
@@ -721,7 +767,7 @@ document.addEventListener('alpine:init', () => {
       if (this.aktuell.nrVorsatz) return; // Nummern aus einem fremden Protokoll bleiben unverändert
       if (!confirm('Alle Einträge in der aktuell angezeigten Reihenfolge neu durchnummerieren (1, 2, 3 …)?\n\nGefilterte (ausgeblendete) Einträge werden hinten angehängt.')) return;
       const sichtbar = this.sichtbareEintraege;
-      const rest = this.eintraege.filter(e => !sichtbar.includes(e)).sort((a, b) => a.nr - b.nr);
+      const rest = this.eintraege.filter(e => !sichtbar.includes(e)).sort((a, b) => nrVergleich(a, b));
       const reihenfolge = [...sichtbar, ...rest];
       await db.transaction('rw', db.eintraege, async () => {
         for (let k = 0; k < reihenfolge.length; k++) await db.eintraege.update(reihenfolge[k].id, { nr: k + 1, sort: k + 1 });
@@ -803,7 +849,7 @@ document.addEventListener('alpine:init', () => {
         const nachId = new Map(alle.map(e => [e.id, e]));
         return reihenfolge.map(id => nachId.get(id)).filter(Boolean).map(e => ({ ...e, fotos: e.fotos || [] }));
       }
-      return alle.sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.nr - b.nr).map(e => ({ ...e, fotos: e.fotos || [] }));
+      return alle.sort((a, b) => (a.sort || 0) - (b.sort || 0) || nrVergleich(a, b)).map(e => ({ ...e, fotos: e.fotos || [] }));
     },
     async alsJson(liste) {
       const aus = [];
@@ -926,7 +972,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     /* ---------- Anzeige-Helfer ---------- */
-    datumDE, datumZeitDE, nrText
+    datumDE, datumZeitDE, punktNr, vorsatzNormal
   }));
 });
 
