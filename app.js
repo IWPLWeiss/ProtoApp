@@ -237,7 +237,7 @@ document.addEventListener('alpine:init', () => {
           this.aktuell = p;
           if (teile[2] === 'bearbeiten') { this.pform = { ...p }; this.ansicht = 'protokollForm'; return; }
           await this.ladeEintraege();
-          this.neueReihe = this.neueReiheVorschlag(p);
+          this.neueReihe = 'N.'; // Vorschlag für neu aufgenommene Punkte: N.1, N.2 …
           if (!teile[2]) { this.ansicht = 'protokoll'; return; }
           if (teile[2] === 'neu') { await this.neuerEintragForm(); return; }
           if (teile[2] === 'e') { await this.eintragBearbeitenForm(Number(teile[3])); return; }
@@ -400,11 +400,6 @@ document.addEventListener('alpine:init', () => {
       const nrMax = (await this.nrImVerbund(p, '')).max;
       const nrMaxNeu = p.nrVorsatzNeu ? (await this.nrImVerbund(p, p.nrVorsatzNeu)).max : 0;
       for (const x of await this.nrVerbund(p)) await db.protokolle.update(x.id, { nrMax, nrMaxNeu });
-    },
-    /* Vorschlag für die Reihe der neuen Punkte: nach „2.“ kommt „3.“ */
-    neueReiheVorschlag(p) {
-      const m = String(p.nrVorsatz || '').match(/^(\d+)\.$/);
-      return m ? (Number(m[1]) + 1) + '.' : 'N.';
     },
     /* Legt für alle zusammengehörigen Protokolle fest, wie neue Punkte nummeriert werden. Originalnummern bleiben unberührt.
        Neue Punkte, die schon unter einer anderen Nummer laufen, werden nur nach Rückfrage umgestellt. */

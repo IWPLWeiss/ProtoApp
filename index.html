@@ -101,8 +101,8 @@
         <small>Mit „2.“ heißen die Punkte 2.1, 2.2, 2.3 … – passend zur Nummerierung eines fremden Protokolls. Vergebene Nummern sind dann geschützt.</small>
       </label>
       <label x-show="(pform.nrVorsatz || '').trim()">Vorsatz für neue Punkte (optional)
-        <input type="text" x-model="pform.nrVorsatzNeu" placeholder="z. B. 3. oder N." autocomplete="off" data-test="vorsatz-neu">
-        <small>Neu aufgenommene Punkte bekommen dann eine eigene Reihe, z. B. 3.1, 3.2 … Leer: Sie laufen in der bisherigen Reihe weiter. Gilt für alle Protokolle mit gleichem Ort und Nummern-Vorsatz.</small>
+        <input type="text" x-model="pform.nrVorsatzNeu" placeholder="z. B. N." autocomplete="off" data-test="vorsatz-neu">
+        <small>Neu aufgenommene Punkte bekommen dann eine eigene Reihe, z. B. N.1, N.2 … Leer: Sie laufen in der bisherigen Reihe weiter. Gilt für alle Protokolle mit gleichem Ort und Nummern-Vorsatz.</small>
       </label>
       <div class="aktionsleiste">
         <button type="submit">Speichern</button>
