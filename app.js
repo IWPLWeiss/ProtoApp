@@ -1,7 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
-const APP_VERSION = 'v13';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
+const APP_VERSION = 'v14';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -19,6 +19,13 @@ db.version(2).stores({
   protokolle: '++id, &uid, datum',
   eintraege: '++id, protokollId, &uid',
   entwurf: 'schluessel'
+});
+// v3: Projektordner. Ein Protokoll nennt seinen Ordner im Feld „ordner“ (Name); die Tabelle hält auch leere Ordner fest
+db.version(3).stores({
+  protokolle: '++id, &uid, datum',
+  eintraege: '++id, protokollId, &uid',
+  entwurf: 'schluessel',
+  ordner: 'name'
 });
 
 /* Grenzen für ein Protokoll: darüber werden Liste, PDF und Excel auf dem iPhone zu groß */
@@ -50,6 +57,11 @@ function dateinameSicher(s) {
     .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'protokoll';
 }
+
+/* Neu ergänzt: mit Datum „Mangel, ergänzt am“ oder in der eigenen Reihe für neue Punkte (z. B. N.1) */
+function istErgaenzt(e) { return !!(e.ergaenztAm || e.vorsatz); }
+function gleicherName(a, b) { return (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase(); }
+function ordnerLink(name) { return name ? '#/o/' + encodeURIComponent(name) : '#/'; }
 
 /* Bild laden, auf max. 1600 px (längste Seite) verkleinern, als JPEG zurückgeben */
 async function bildVerkleinern(datei) {
@@ -129,6 +141,9 @@ document.addEventListener('alpine:init', () => {
     ansicht: 'liste',
     laedt: true,
     protokolle: [],
+    ordnerListe: [],          // [{ name, anzahl, offen }]
+    ordner: '',               // geöffneter Projektordner
+    oform: { alt: '', name: '', wahl: {} }, // Ordnerformular; wahl: Protokoll-ID -> gehört in den Ordner
     aktuell: null,
     eintraege: [],
     fotoUrls: {},            // eintragId -> [objectURL]
@@ -151,7 +166,7 @@ document.addEventListener('alpine:init', () => {
     neueReihe: '',            // Eingabefeld: Vorsatz für neu aufgenommene Punkte
     umbenennen: null,         // { id, titel } während ein Titel über den Stift geändert wird
     APP_VERSION,
-    ergaenzt: [],             // Punkte mit „Mangel, ergänzt am“ aus allen Protokollen (ohne Fotos)
+    ergaenzt: [],             // neu ergänzte Punkte aus allen Protokollen (ohne Fotos)
     ergaenztWahl: 'alle',     // 'alle', 'ort:…' oder 'p:<Protokoll-ID>'
     GRENZE_MAX_EINTRAEGE, GRENZE_MAX_FOTOS,
     arbeitet: '',             // Text während Export/Import läuft
@@ -197,7 +212,7 @@ document.addEventListener('alpine:init', () => {
       });
     },
     fassungUebernehmen() {
-      const ruhig = ['liste', 'protokoll', 'bericht', 'ergaenzt'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt && !this.umbenennen;
+      const ruhig = ['liste', 'ordner', 'protokoll', 'bericht', 'ergaenzt'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt && !this.umbenennen;
       if (this.neueFassung && ruhig) { this.neueFassung = false; location.reload(); }
     },
     async speicherPruefen() {
@@ -214,6 +229,9 @@ document.addEventListener('alpine:init', () => {
     gehe(hash) { location.hash = hash; },
     zurueck() {
       if (['eintrag', 'bericht', 'protokollForm'].includes(this.ansicht) && this.aktuell) this.gehe('#/p/' + this.aktuell.id);
+      else if (this.ansicht === 'protokoll' && this.aktuell) this.gehe(ordnerLink(this.aktuell.ordner));
+      else if (this.ansicht === 'protokollForm') this.gehe(ordnerLink(this.pform.ordner));
+      else if (this.ansicht === 'ordnerForm') this.gehe(ordnerLink(this.oform.alt));
       else this.gehe('#/');
     },
     async route() {
@@ -224,7 +242,17 @@ document.addEventListener('alpine:init', () => {
         if (this.ansicht === 'eintrag' && this.formAktiv) await this.formVerlassen();
         if (this.umbenennen) await this.umbenennenSpeichern(true);
         if (teile.length === 0) { await this.ladeProtokolle(); this.ansicht = 'liste'; return; }
-        if (teile[0] === 'neu') { this.neuesProtokollForm(); return; }
+        if (teile[0] === 'neu') { await this.neuesProtokollForm(''); return; }
+        if (teile[0] === 'ordner-neu') { await this.ordnerForm(''); return; }
+        if (teile[0] === 'o') {
+          await this.ladeProtokolle();
+          const o = this.ordnerListe.find(x => gleicherName(x.name, decodeURIComponent(teile[1] || '')));
+          if (!o) { this.toast('Projektordner nicht gefunden.'); this.gehe('#/'); return; }
+          if (teile[2] === 'neu') { await this.neuesProtokollForm(o.name); return; }
+          if (teile[2] === 'bearbeiten') { await this.ordnerForm(o.name); return; }
+          this.ordner = o.name;
+          this.ansicht = 'ordner'; return;
+        }
         if (teile[0] === 'ergaenzt') {
           this.ladeErgaenzte(await db.protokolle.toArray(), await db.eintraege.toArray());
           this.ansicht = 'ergaenzt'; return;
@@ -235,7 +263,7 @@ document.addEventListener('alpine:init', () => {
           const p = await db.protokolle.get(pid);
           if (!p) { this.toast('Protokoll nicht gefunden.'); this.gehe('#/'); return; }
           this.aktuell = p;
-          if (teile[2] === 'bearbeiten') { this.pform = { ...p }; this.ansicht = 'protokollForm'; return; }
+          if (teile[2] === 'bearbeiten') { await this.ladeProtokolle(); this.pform = { ordner: '', ...p }; this.ansicht = 'protokollForm'; return; }
           await this.ladeEintraege();
           this.neueReihe = 'N.'; // Vorschlag für neu aufgenommene Punkte: N.1, N.2 …
           if (!teile[2]) { this.ansicht = 'protokoll'; return; }
@@ -268,6 +296,67 @@ document.addEventListener('alpine:init', () => {
       liste.sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || b.id - a.id);
       this.protokolle = liste;
       this.ladeErgaenzte(liste, alle);
+      // Auch Ordner anzeigen, die nur ein Protokoll nennt (z. B. nach einem Import): so ist nie ein Protokoll versteckt
+      const ordner = new Map((await db.ordner.toArray()).map(o => [o.name, { name: o.name, anzahl: 0, offen: 0 }]));
+      for (const p of liste) {
+        if (!p.ordner) continue;
+        if (!ordner.has(p.ordner)) ordner.set(p.ordner, { name: p.ordner, anzahl: 0, offen: 0 });
+        const o = ordner.get(p.ordner);
+        o.anzahl++; o.offen += p.offen;
+      }
+      this.ordnerListe = [...ordner.values()].sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+    },
+    /* Startseite: Protokolle ohne Ordner; im Ordner: dessen Protokolle */
+    get protokolleSichtbar() {
+      const o = this.ansicht === 'ordner' ? this.ordner : '';
+      return this.protokolle.filter(p => (p.ordner || '') === o);
+    },
+
+    /* ---------- Projektordner ---------- */
+    async ordnerForm(name) {
+      await this.ladeProtokolle();
+      this.oform = { alt: name, name, wahl: Object.fromEntries(this.protokolle.map(p => [p.id, !!name && p.ordner === name])) };
+      this.ansicht = 'ordnerForm';
+    },
+    get oformAlle() { return this.protokolle.length > 0 && this.protokolle.every(p => this.oform.wahl[p.id]); },
+    oformAlleWaehlen() {
+      const an = !this.oformAlle;
+      for (const p of this.protokolle) this.oform.wahl[p.id] = an;
+    },
+    /* Ändert nur die Zuordnung: Einträge, Fotos und Nummern bleiben unberührt */
+    async ordnerSpeichern() {
+      const { alt, wahl } = this.oform;
+      const name = (this.oform.name || '').trim();
+      if (!name) { this.toast('Bitte einen Namen eingeben.'); return; }
+      if (this.ordnerListe.some(o => o.name !== alt && gleicherName(o.name, name))) { this.toast('Diesen Projektordner gibt es schon.'); return; }
+      const raus = this.protokolle.filter(p => alt && p.ordner === alt && !wahl[p.id]);
+      const umgezogen = this.protokolle.filter(p => wahl[p.id] && p.ordner && p.ordner !== alt);
+      try {
+        for (const p of [...raus, ...umgezogen]) await this.nrMerken(p); // vergebene Nummern bleiben auch außerhalb des Ordners geschützt
+        await db.transaction('rw', db.protokolle, db.ordner, async () => {
+          if (alt && alt !== name) await db.ordner.delete(alt);
+          await db.ordner.put({ name });
+          for (const p of raus) await db.protokolle.update(p.id, { ordner: '' });
+          for (const p of this.protokolle) if (wahl[p.id] && p.ordner !== name) await db.protokolle.update(p.id, { ordner: name });
+        });
+        this.toast(alt ? 'Gespeichert.' : 'Projektordner angelegt.');
+        this.gehe(ordnerLink(name));
+      } catch (e) {
+        console.error(e);
+        this.toast('Speichern fehlgeschlagen: ' + e.message);
+      }
+    },
+    async ordnerAufloesen() {
+      const name = this.oform.alt;
+      const drin = this.protokolle.filter(p => p.ordner === name);
+      if (!confirm(`Projektordner „${name}“ auflösen?\n\n` + (drin.length ? `Die ${drin.length} Protokolle darin bleiben vollständig erhalten und stehen danach auf der Startseite.` : 'Der Ordner ist leer.'))) return;
+      for (const p of drin) await this.nrMerken(p);
+      await db.transaction('rw', db.protokolle, db.ordner, async () => {
+        for (const p of drin) await db.protokolle.update(p.id, { ordner: '' });
+        await db.ordner.delete(name);
+      });
+      this.toast('Projektordner aufgelöst.');
+      this.gehe('#/');
     },
     /* Neu ergänzte Mängel aller Protokolle, geordnet nach Ort/Projekt und Nummer.
        Steht ein Punkt auch in einem Folgeprotokoll, zählt nur der neueste Stand. */
@@ -283,23 +372,25 @@ document.addEventListener('alpine:init', () => {
         if (vorher && vorher.p.id > p.id) continue;
         punkte.set(schluessel, { e, p, ort });
       }
-      this.ergaenzt = [...punkte.values()].filter(x => x.e.ergaenztAm).map(({ e, p, ort }) => ({
-        id: e.id, protokollId: p.id, protokollTitel: p.titel, projekt: ort, nr: e.nr, vorsatz: e.vorsatz || '', nrAnzeige: p.nrVorsatz ? punktNr(e, p) : e.nr + '.',
-        titel: e.titel, ort: e.ort || '', status: e.status, ergaenztAm: e.ergaenztAm
-      })).sort((a, b) => a.projekt.localeCompare(b.projekt, 'de') || nrVergleich(a, b) || a.protokollId - b.protokollId);
+      this.ergaenzt = [...punkte.values()].filter(x => istErgaenzt(x.e)).map(({ e, p, ort }) => ({
+        id: e.id, protokollId: p.id, protokollTitel: p.titel, ordner: p.ordner || '', projekt: ort, nr: e.nr, vorsatz: e.vorsatz || '', nrAnzeige: p.nrVorsatz ? punktNr(e, p) : e.nr + '.',
+        titel: e.titel, ort: e.ort || '', status: e.status, ergaenztAm: e.ergaenztAm || '', datum: e.datum
+      })).sort((a, b) => a.ordner.localeCompare(b.ordner, 'de') || a.projekt.localeCompare(b.projekt, 'de') || nrVergleich(a, b) || a.protokollId - b.protokollId);
       if (this.ergaenztWahl !== 'alle' && !this.ergaenztAuswahl.some(w => w.wert === this.ergaenztWahl)) this.ergaenztWahl = 'alle';
     },
     get ergaenztAuswahl() {
       const orte = [...new Set(this.ergaenzt.map(e => e.projekt).filter(Boolean))];
       const einzeln = new Map(this.ergaenzt.map(e => [e.protokollId, e.protokollTitel]));
+      const ordner = [...new Set(this.ergaenzt.map(e => e.ordner).filter(Boolean))];
       return [
+        ...ordner.map(o => ({ wert: 'ordner:' + o, text: 'Projektordner: ' + o })),
         ...orte.map(o => ({ wert: 'ort:' + o, text: 'Ort / Projekt: ' + o })),
         ...[...einzeln].map(([id, titel]) => ({ wert: 'p:' + id, text: 'Nur ' + titel }))
       ];
     },
     get ergaenztSichtbar() {
       const w = this.ergaenztWahl;
-      return this.ergaenzt.filter(e => w === 'alle' || w === 'ort:' + e.projekt || w === 'p:' + e.protokollId);
+      return this.ergaenzt.filter(e => w === 'alle' || w === 'ordner:' + e.ordner || w === 'ort:' + e.projekt || w === 'p:' + e.protokollId);
     },
     async ergaenztExport(art) {
       if (this.arbeitet || !this.ergaenztSichtbar.length) return;
@@ -325,23 +416,28 @@ document.addEventListener('alpine:init', () => {
         this.arbeitet = '';
       }
     },
-    neuesProtokollForm() {
+    /* Im Ordner werden Ort und Nummerierung vom zuletzt angelegten Protokoll vorgeschlagen, damit Nummern durchlaufen */
+    async neuesProtokollForm(ordner) {
+      await this.ladeProtokolle();
       this.aktuell = null;
-      this.pform = { titel: '', datum: heuteISO(), ort: '', nrVorsatz: '', nrVorsatzNeu: '' };
+      const v = ordner ? this.protokolle.filter(p => p.ordner === ordner).sort((a, b) => b.id - a.id)[0] : null;
+      this.pform = { titel: '', datum: heuteISO(), ordner, ort: v?.ort || '', nrVorsatz: v?.nrVorsatz || '', nrVorsatzNeu: v?.nrVorsatz ? v.nrVorsatzNeu : '' };
       this.ansicht = 'protokollForm';
     },
     async protokollSpeichern() {
       const titel = (this.pform.titel || '').trim();
       if (!titel) { this.toast('Bitte einen Titel eingeben.'); return; }
-      const daten = { titel, datum: this.pform.datum || heuteISO(), ort: (this.pform.ort || '').trim(), nrVorsatz: vorsatzNormal(this.pform.nrVorsatz) };
+      const daten = { titel, datum: this.pform.datum || heuteISO(), ort: (this.pform.ort || '').trim(), ordner: this.pform.ordner || '', nrVorsatz: vorsatzNormal(this.pform.nrVorsatz) };
       const neu = vorsatzNormal(this.pform.nrVorsatzNeu);
       if (this.pform.id) {
+        await this.nrMerken(await db.protokolle.get(this.pform.id)); // falls Ort oder Ordner wechselt
         await db.protokolle.update(this.pform.id, { ...daten, geaendert: new Date().toISOString() });
         const p = await db.protokolle.get(this.pform.id);
         if (p.nrVorsatz && this.pform.nrVorsatzNeu !== undefined && neu !== p.nrVorsatzNeu) await this.neueReiheSetzen(p, neu);
         this.gehe('#/p/' + this.pform.id);
       } else {
-        const id = await db.protokolle.add({ ...daten, nrVorsatzNeu: neu === daten.nrVorsatz ? '' : neu, uid: neueUid(), erstellt: new Date().toISOString() });
+        const reihe = daten.nrVorsatz && this.pform.nrVorsatzNeu === undefined ? {} : { nrVorsatzNeu: neu === daten.nrVorsatz ? '' : neu };
+        const id = await db.protokolle.add({ ...daten, ...reihe, uid: neueUid(), erstellt: new Date().toISOString() });
         this.gehe('#/p/' + id);
       }
     },
@@ -375,17 +471,23 @@ document.addEventListener('alpine:init', () => {
         await db.protokolle.delete(p.id);
       });
       this.toast('Protokoll gelöscht.');
-      if (protokoll) await this.ladeProtokolle(); else this.gehe('#/');
+      if (protokoll) await this.ladeProtokolle(); else this.gehe(ordnerLink(p.ordner));
     },
 
-    /* Protokolle mit gleichem Nummern-Vorsatz und gleichem Ort gehören zusammen (z. B. eine Abnahme, nach Häusern
-       aufgeteilt). Ihre Nummern sind gemeinsam eindeutig; nrMax und nrMaxNeu merken sich die höchste je vergebene Nummer
+    /* Protokolle mit gleichem Nummern-Vorsatz und gleichem Projektordner oder Ort gehören zusammen (z. B. eine Abnahme,
+       nach Häusern aufgeteilt). Ihre Nummern sind gemeinsam eindeutig; nrMax und nrMaxNeu merken sich die höchste je vergebene Nummer
        der Originalreihe bzw. der Reihe für neue Punkte (nrVorsatzNeu, z. B. „3.“ oder „N.“). */
     async nrVerbund(p) {
       if (!p.nrVorsatz) return [p];
       const ort = x => (x.ort || '').trim().toLowerCase();
-      const alle = await db.protokolle.toArray();
-      return alle.filter(x => x.id === p.id || (x.nrVorsatz === p.nrVorsatz && ort(x) === ort(p)));
+      const rest = (await db.protokolle.toArray()).filter(x => x.id !== p.id && x.nrVorsatz === p.nrVorsatz);
+      const verbund = [p];
+      for (const v of verbund) { // wächst mit: auch mittelbar verbundene Protokolle zählen dazu
+        for (let i = rest.length - 1; i >= 0; i--) {
+          if ((v.ordner && rest[i].ordner === v.ordner) || ort(rest[i]) === ort(v)) verbund.push(...rest.splice(i, 1));
+        }
+      }
+      return verbund;
     },
     /* Vergebene und höchste Nummer einer Reihe: vorsatz '' = Originalreihe */
     async nrImVerbund(p, vorsatz = p.nrVorsatz ? p.nrVorsatzNeu || '' : '') {
@@ -487,7 +589,7 @@ document.addEventListener('alpine:init', () => {
         const nrMax = alt.nrVorsatz ? (await this.nrImVerbund(alt, '')).max : 0;
         const nrMaxNeu = alt.nrVorsatz && alt.nrVorsatzNeu ? (await this.nrImVerbund(alt, alt.nrVorsatzNeu)).max : 0;
         await db.transaction('rw', db.protokolle, db.eintraege, async () => {
-          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', ...(alt.nrVorsatzNeu !== undefined ? { nrVorsatzNeu: alt.nrVorsatzNeu } : {}), nrMax, nrMaxNeu, erstellt: new Date().toISOString() });
+          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ordner: alt.ordner || '', ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', ...(alt.nrVorsatzNeu !== undefined ? { nrVorsatzNeu: alt.nrVorsatzNeu } : {}), nrMax, nrMaxNeu, erstellt: new Date().toISOString() });
           let k = 0;
           for (const o of offene) {
             const e = await db.eintraege.get(o.id);
@@ -528,7 +630,7 @@ document.addEventListener('alpine:init', () => {
       if (this.filter === 'offen') l = l.filter(e => e.status !== 'erledigt');
       if (this.filter === 'erledigt') l = l.filter(e => e.status === 'erledigt');
       if (this.filter === 'sicherheit') l = l.filter(e => e.prioritaet === 'sicherheitsrelevant');
-      if (this.filter === 'ergaenzt') l = l.filter(e => e.ergaenztAm);
+      if (this.filter === 'ergaenzt') l = l.filter(istErgaenzt);
       if (this.filterGewerk) l = l.filter(e => (e.gewerk || '') === this.filterGewerk);
       return this.sortiert(l);
     },
@@ -605,7 +707,7 @@ document.addEventListener('alpine:init', () => {
       const nr = reihe.max + 1;
       // Ort aus dem zuletzt angelegten Eintrag übernehmen
       const letzter = this.eintraege.reduce((m, e) => (!m || e.id > m.id ? e : m), null);
-      this.form = { id: null, protokollId: this.aktuell.id, nr, vorsatz: reihe.vorsatz, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', ergaenztAm: '', datum: new Date().toISOString(), fotos: [] };
+      this.form = { id: null, protokollId: this.aktuell.id, nr, vorsatz: reihe.vorsatz, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', ergaenztAm: this.aktuell.nrVorsatz ? heuteISO() : '', datum: new Date().toISOString(), fotos: [] };
       this.formStart = this.formFingerabdruck();
       this.formAktiv = true;
       this.ansicht = 'eintrag';
@@ -831,7 +933,7 @@ document.addEventListener('alpine:init', () => {
             const blob = await protokolleAlsExcel(liste);
             this.dateiBereitstellen(blob, (nurAktuelles ? `protokoll-${zusatzName}` : 'protokolle-') + heuteISO() + '.xlsx', info);
           } else {
-            const blob = await this.alsJson(liste);
+            const blob = await this.alsJson(liste, nurAktuelles ? [] : (await db.ordner.toArray()).map(o => o.name));
             this.dateiBereitstellen(blob, (nurAktuelles ? `sicherung-${zusatzName}` : 'baustellen-protokoll-sicherung-') + heuteISO() + '.json', info);
           }
         }
@@ -851,7 +953,7 @@ document.addEventListener('alpine:init', () => {
       }
       return alle.sort((a, b) => (a.sort || 0) - (b.sort || 0) || nrVergleich(a, b)).map(e => ({ ...e, fotos: e.fotos || [] }));
     },
-    async alsJson(liste) {
+    async alsJson(liste, ordner = []) {
       const aus = [];
       for (const { p, eintraege } of liste) {
         const eaus = [];
@@ -864,7 +966,7 @@ document.addEventListener('alpine:init', () => {
         const { id, anzahl, offen, ...prest } = p;
         aus.push({ ...prest, eintraege: eaus });
       }
-      const daten = { app: APP_KENNUNG, version: EXPORT_VERSION, exportiert: new Date().toISOString(), protokolle: aus };
+      const daten = { app: APP_KENNUNG, version: EXPORT_VERSION, exportiert: new Date().toISOString(), ordner, protokolle: aus };
       return new Blob([JSON.stringify(daten)], { type: 'application/json' });
     },
     get kannTeilen() {
@@ -900,7 +1002,7 @@ document.addEventListener('alpine:init', () => {
         const puffer = await datei.arrayBuffer();
         const kopf = new Uint8Array(puffer.slice(0, 4));
         const istZip = kopf[0] === 0x50 && kopf[1] === 0x4b; // "PK" = xlsx
-        let protokolle;
+        let protokolle, ordner = [];
         if (istZip) {
           protokolle = await excelLesen(puffer);
           if (!protokolle.length) throw new Error('In der Excel-Datei wurde keine Tabelle mit den Spalten „Nr.“ und „Titel“ gefunden.');
@@ -912,13 +1014,14 @@ document.addEventListener('alpine:init', () => {
           catch (e) { throw new Error('Die Datei ist weder eine Excel-Datei noch eine Sicherung dieser App.'); }
           if (!daten || daten.app !== APP_KENNUNG || !Array.isArray(daten.protokolle)) throw new Error('Die Datei ist keine Sicherung dieser App.');
           if (daten.version > EXPORT_VERSION) throw new Error('Die Sicherung stammt aus einer neueren App-Version.');
+          if (Array.isArray(daten.ordner)) ordner = daten.ordner.filter(o => typeof o === 'string' && o.trim());
           protokolle = daten.protokolle.map(p => ({
             ...p,
             eintraege: (p.eintraege || []).map(e => ({ ...e, fotos: (e.fotos || []).slice(0, MAX_FOTOS).map(dataUrlZuBlob) }))
           }));
         }
         this.arbeitet = '';
-        await this.protokolleUebernehmen(protokolle);
+        await this.protokolleUebernehmen(protokolle, ordner);
       } catch (e) {
         console.error(e);
         this.toast(e.message);
@@ -926,7 +1029,7 @@ document.addEventListener('alpine:init', () => {
         this.arbeitet = '';
       }
     },
-    async protokolleUebernehmen(protokolle) {
+    async protokolleUebernehmen(protokolle, ordner = []) {
       let ersetzt = 0;
       for (const p of protokolle) {
         if (p.uid && await db.protokolle.where('uid').equals(p.uid).count()) ersetzt++;
@@ -949,7 +1052,17 @@ document.addEventListener('alpine:init', () => {
           fotos: e.fotos.slice(0, MAX_FOTOS)
         }))
       }));
-      await db.transaction('rw', db.protokolle, db.eintraege, async () => {
+      await db.transaction('rw', db.protokolle, db.eintraege, db.ordner, async () => {
+        const namen = [...(await db.ordner.toArray()).map(o => o.name), ...(await db.protokolle.toArray()).map(p => p.ordner).filter(Boolean)];
+        const ordnerName = async roh => { // vorhandenen Ordner gleichen Namens verwenden, sonst anlegen
+          const name = String(roh || '').trim();
+          if (!name) return '';
+          const da = namen.find(n => gleicherName(n, name)) || name;
+          namen.push(da);
+          await db.ordner.put({ name: da });
+          return da;
+        };
+        for (const o of ordner) await ordnerName(o);
         for (const p of vorbereitet) {
           const vorhanden = await db.protokolle.where('uid').equals(p.uid).first();
           if (vorhanden) {
@@ -957,6 +1070,16 @@ document.addEventListener('alpine:init', () => {
             await db.protokolle.delete(vorhanden.id);
           }
           const { eintraege, id, anzahl, offen, ...pdaten } = p;
+          pdaten.ordner = await ordnerName(pdaten.ordner);
+          if (vorhanden) {
+            // Ältere Dateien und Excel kennen Ordner oder vergebene Höchstnummern nicht: Stand der App behalten
+            if (!pdaten.ordner) pdaten.ordner = vorhanden.ordner || '';
+            if (pdaten.nrVorsatz && pdaten.nrVorsatz === vorhanden.nrVorsatz) {
+              if (pdaten.nrVorsatzNeu === undefined && vorhanden.nrVorsatzNeu !== undefined) pdaten.nrVorsatzNeu = vorhanden.nrVorsatzNeu;
+              pdaten.nrMax = Math.max(pdaten.nrMax || 0, vorhanden.nrMax || 0);
+              if (pdaten.nrVorsatzNeu === vorhanden.nrVorsatzNeu) pdaten.nrMaxNeu = Math.max(pdaten.nrMaxNeu || 0, vorhanden.nrMaxNeu || 0);
+            }
+          }
           if (!pdaten.erstellt) pdaten.erstellt = new Date().toISOString();
           const pid = await db.protokolle.add(pdaten);
           for (const e of eintraege) {
@@ -972,7 +1095,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     /* ---------- Anzeige-Helfer ---------- */
-    datumDE, datumZeitDE, punktNr, vorsatzNormal
+    datumDE, datumZeitDE, punktNr, vorsatzNormal, ordnerLink
   }));
 });
 

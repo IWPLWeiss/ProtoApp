@@ -238,3 +238,13 @@ label.angekreuzt { border-color: var(--pico-primary-background); background: #ff
 .hinweis-reihe p { margin: .4rem 0 .75rem; }
 .hinweis-reihe input { margin-bottom: .5rem; }
 .hinweis-reihe button { width: 100%; margin: 0 0 .5rem; min-height: 48px; font-size: 1rem; }
+
+/* ---------- Projektordner ---------- */
+.ordner-karte { min-height: 72px; }
+.ordner-symbol { flex: none; color: var(--pico-primary); }
+.abschnitt { font-size: 1rem; color: #555; margin: 1.5rem 0 .6rem; }
+.ordner-wahl button { width: 100%; min-height: 48px; }
+.ordner-zeile { display: flex; align-items: center; gap: .75rem; min-height: 56px; margin: 0; padding: .6rem 0; border-bottom: 1px solid #ddd; }
+.ordner-zeile input { flex: none; width: 26px; height: 26px; margin: 0; }
+.ordner-zeile small { display: block; margin: 0; }
+.ordner-wahl > small { display: block; margin-top: .75rem; }
