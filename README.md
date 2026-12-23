@@ -73,7 +73,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 * **Priorität** (sicherheitsrelevant / technisch notwendig / kosmetisch) per Knopf wählen, **zuständigen Handwerker** aus der Liste wählen (Elektriker, Sanitär/Heizung, Maler/Gipser, Natursteinleger, Parkettleger, Glaser, Türen, Flaschner, Abdichtung/Dachdecker, Sonstige) und die **Maßnahme** ankreuzen (Rückbau, Reparatur oder Fertigstellen – immer nur eins). Nochmal antippen hebt die Auswahl auf.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
 * **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort, nach Priorität, nach Handwerker. Daneben ein **Filter** (alle / nur offene / nur erledigte / nur sicherheitsrelevante) und ein **Handwerker-Filter** – z. B. für ein PDF nur mit den Punkten des Elektrikers.
-* **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Gilt nur für dieses Protokoll.
+* **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Vergebene Nummern sind dann geschützt und lassen sich nicht neu vergeben. Haben mehrere Protokolle denselben Vorsatz und denselben Ort (z. B. eine Abnahme, nach Häusern aufgeteilt), bekommen neue Punkte die nächste freie Nummer über alle diese Protokolle.
 * **Weitere Funktionen** (unter der Liste): Protokoll bearbeiten oder löschen, Nummern neu vergeben (in der angezeigten Reihenfolge), nur dieses Protokoll exportieren.
 
 ### Keine Daten verlieren
@@ -118,7 +118,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v9';` hochzählen (`'v10'`, `'v11'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
+1. In `sw.js` die Zeile `const VERSION = 'v10';` hochzählen (`'v11'`, `'v12'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv (Versionsnummer unten auf der Startseite). Ihre Daten bleiben erhalten.
 

@@ -1,7 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
-const APP_VERSION = 'v9';       // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
+const APP_VERSION = 'v10';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -280,12 +280,33 @@ document.addEventListener('alpine:init', () => {
       if (!p) return;
       const n = await db.eintraege.where('protokollId').equals(p.id).count();
       if (!confirm(`Protokoll „${p.titel}“ (${datumDE(p.datum)}) mit ${n} Einträgen und allen Fotos endgültig löschen?\n\nDas kann nicht rückgängig gemacht werden. Tipp: vorher als Excel exportieren.`)) return;
+      await this.nrMerken(p);
       await db.transaction('rw', db.protokolle, db.eintraege, async () => {
         await db.eintraege.where('protokollId').equals(p.id).delete();
         await db.protokolle.delete(p.id);
       });
       this.toast('Protokoll gelöscht.');
       if (protokoll) await this.ladeProtokolle(); else this.gehe('#/');
+    },
+
+    /* Protokolle mit gleichem Nummern-Vorsatz und gleichem Ort gehören zusammen (z. B. eine Abnahme, nach Häusern
+       aufgeteilt). Ihre Nummern sind gemeinsam eindeutig; nrMax merkt sich die höchste je vergebene Nummer. */
+    async nrVerbund(p) {
+      if (!p.nrVorsatz) return [p];
+      const ort = x => (x.ort || '').trim().toLowerCase();
+      const alle = await db.protokolle.toArray();
+      return alle.filter(x => x.id === p.id || (x.nrVorsatz === p.nrVorsatz && ort(x) === ort(p)));
+    },
+    async nrImVerbund(p) {
+      const verbund = await this.nrVerbund(p);
+      const nrn = [];
+      await db.eintraege.where('protokollId').anyOf(verbund.map(x => x.id)).each(e => { nrn.push(e.nr || 0); });
+      return { nrn, max: Math.max(0, ...nrn, ...verbund.map(x => (p.nrVorsatz && x.nrMax) || 0)) };
+    },
+    async nrMerken(p) {
+      if (!p || !p.nrVorsatz) return;
+      const { max } = await this.nrImVerbund(p);
+      for (const x of await this.nrVerbund(p)) await db.protokolle.update(x.id, { nrMax: max });
     },
 
     /* ---------- Einträge ---------- */
@@ -336,8 +357,9 @@ document.addEventListener('alpine:init', () => {
       this.arbeitet = 'Neues Protokoll wird angelegt …';
       try {
         let neueId;
+        const nrMax = alt.nrVorsatz ? (await this.nrImVerbund(alt)).max : 0;
         await db.transaction('rw', db.protokolle, db.eintraege, async () => {
-          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', erstellt: new Date().toISOString() });
+          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', nrMax, erstellt: new Date().toISOString() });
           let k = 0;
           for (const o of offene) {
             const e = await db.eintraege.get(o.id);
@@ -450,7 +472,7 @@ document.addEventListener('alpine:init', () => {
         this.gehe('#/p/' + this.aktuell.id); return;
       }
       this.leereFormFotos();
-      const nr = this.eintraege.reduce((m, e) => Math.max(m, e.nr || 0), 0) + 1;
+      const nr = (await this.nrImVerbund(this.aktuell)).max + 1;
       // Ort aus dem zuletzt angelegten Eintrag übernehmen
       const letzter = this.eintraege.reduce((m, e) => (!m || e.id > m.id ? e : m), null);
       this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', datum: new Date().toISOString(), fotos: [] };
@@ -554,6 +576,12 @@ document.addEventListener('alpine:init', () => {
     async eintragSpeichern() {
       if (this.speichert || this.fotoLaedt) return;
       if (!(this.form.titel || '').trim()) { this.toast('Bitte einen Titel eingeben.'); return; }
+      if (!this.form.id && this.aktuell.nrVorsatz) {
+        const { nrn, max } = await this.nrImVerbund(this.aktuell);
+        if (nrn.includes(Number(this.form.nr) || 1)) {
+          this.toast(`Nr. ${nrText(this.form.nr, this.aktuell)} ist schon vergeben. Nächste freie Nummer: ${nrText(max + 1, this.aktuell)}`); return;
+        }
+      }
       this.speichert = true;
       this.formAktiv = false; // verhindert doppeltes Speichern, falls währenddessen „Zurück“ getippt wird
       try {
@@ -576,6 +604,7 @@ document.addEventListener('alpine:init', () => {
       if (!confirm(`Eintrag Nr. ${nrText(this.form.nr, this.aktuell)} „${this.form.titel}“ löschen?`)) return;
       this.formAktiv = false;
       await this.entwurfLoeschen();
+      await this.nrMerken(this.aktuell);
       await db.eintraege.delete(this.form.id);
       this.leereFormFotos();
       this.form = { fotos: [] };
@@ -603,8 +632,8 @@ document.addEventListener('alpine:init', () => {
       });
     },
     async neuNummerieren() {
-      if (!confirm('Alle Einträge in der aktuell angezeigten Reihenfolge neu durchnummerieren (1, 2, 3 …)?\n\nGefilterte (ausgeblendete) Einträge werden hinten angehängt.' +
-        (this.aktuell.nrVorsatz ? '\n\nAchtung: Die Nummern stimmen danach nicht mehr mit dem Originalprotokoll überein.' : ''))) return;
+      if (this.aktuell.nrVorsatz) return; // Nummern aus einem fremden Protokoll bleiben unverändert
+      if (!confirm('Alle Einträge in der aktuell angezeigten Reihenfolge neu durchnummerieren (1, 2, 3 …)?\n\nGefilterte (ausgeblendete) Einträge werden hinten angehängt.')) return;
       const sichtbar = this.sichtbareEintraege;
       const rest = this.eintraege.filter(e => !sichtbar.includes(e)).sort((a, b) => a.nr - b.nr);
       const reihenfolge = [...sichtbar, ...rest];
