@@ -64,7 +64,8 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 
 ## Bedienung
 
-* **+ Neues Protokoll** (unten): Titel, Datum, Ort/Projekt.
+* **+ Neuer Projektordner** (Startseite, unten): Name eingeben und bei Bedarf vorhandene Protokolle ankreuzen, die hineingehören. Über den Stift im geöffneten Ordner lassen sich Name und Zuordnung ändern; „Ordner auflösen“ löscht keine Protokolle. Protokolle ohne Ordner stehen weiter auf der Startseite.
+* **+ Neues Protokoll** (im geöffneten Ordner, unten): Titel, Datum, Ort/Projekt. Ort und Nummerierung werden vom letzten Protokoll des Ordners vorgeschlagen.
 * Der **Stift** neben dem Titel (Übersicht und geöffnetes Protokoll) benennt ein Protokoll direkt um.
 * In der Übersicht löscht der **Papierkorb** rechts neben einem Protokoll dieses mit allen Einträgen und Fotos (mit Sicherheitsabfrage, nicht rückgängig zu machen).
 * Im Protokoll **+ Eintrag**: Nummer wird automatisch hochgezählt, Datum/Uhrzeit automatisch gesetzt. Der **Ort** wird aus dem zuletzt angelegten Eintrag übernommen – nur ändern, wenn er sich ändert.
@@ -76,7 +77,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 * **Neu ergänzte Mängel** (Link unten auf der Startseite): eigene Liste aller Punkte mit diesem Datum, über alle Protokolle oder nur für ein Projekt/Protokoll, als PDF oder Excel. Die Excel-Liste ist ein Auszug und lässt sich nicht wieder einlesen. Im einzelnen Protokoll gibt es dafür auch den Filter „nur neu ergänzte Mängel“.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
 * **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort, nach Priorität, nach Handwerker. Daneben ein **Filter** (alle / nur offene / nur erledigte / nur sicherheitsrelevante) und ein **Handwerker-Filter** – z. B. für ein PDF nur mit den Punkten des Elektrikers.
-* **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Vergebene Nummern sind dann geschützt und lassen sich nicht neu vergeben. Haben mehrere Protokolle denselben Vorsatz und denselben Ort (z. B. eine Abnahme, nach Häusern aufgeteilt), bekommen neue Punkte die nächste freie Nummer über alle diese Protokolle.
+* **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Vergebene Nummern sind dann geschützt und lassen sich nicht neu vergeben. Haben mehrere Protokolle denselben Vorsatz und liegen im selben Projektordner oder am selben Ort (z. B. eine Abnahme, nach Häusern aufgeteilt), bekommen neue Punkte die nächste freie Nummer über alle diese Protokolle.
 * **Vorsatz für neue Punkte**: Neu aufgenommene Punkte können eine eigene Reihe bekommen, z. B. N.1, N.2 … Die App fragt beim Öffnen eines Protokolls mit Nummern-Vorsatz einmal danach (später änderbar unter „Protokoll bearbeiten“). Schon angelegte neue Punkte werden nur nach Rückfrage umgestellt, Originalnummern nie.
 * **Weitere Funktionen** (unter der Liste): Protokoll bearbeiten oder löschen, Nummern neu vergeben (in der angezeigten Reihenfolge), nur dieses Protokoll exportieren.
 
@@ -122,7 +123,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v13';` hochzählen (`'v14'`, `'v15'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
+1. In `sw.js` die Zeile `const VERSION = 'v14';` hochzählen (`'v15'`, `'v16'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv (Versionsnummer unten auf der Startseite). Ihre Daten bleiben erhalten.
 

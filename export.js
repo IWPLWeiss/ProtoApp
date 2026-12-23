@@ -287,6 +287,11 @@ async function protokolleAlsExcel(liste) {
       if (v instanceof Date) r.getCell(2).numFmt = 'dd.mm.yyyy';
       r.getCell(2).alignment = { horizontal: 'left' };
     });
+    if (p.ordner) {
+      const r = ws.getRow(3);
+      r.getCell(3).value = 'Projektordner'; r.getCell(3).font = { bold: true };
+      r.getCell(4).value = p.ordner;
+    }
     if (p.nrVorsatz && p.nrVorsatzNeu) {
       const r = ws.getRow(5);
       r.getCell(3).value = 'neue Punkte'; r.getCell(3).font = { bold: true };
@@ -368,6 +373,7 @@ async function excelLesen(arrayBuffer) {
       const a = zellText(ws.getRow(n).getCell(1).value).trim();
       if (/^nr\.?$/i.test(a)) { kopfZeile = n; break; }
       if (a) meta[a.toLowerCase()] = ws.getRow(n).getCell(2).value;
+      if (/^projektordner$/i.test(zellText(ws.getRow(n).getCell(3).value).trim())) meta['projektordner'] = ws.getRow(n).getCell(4).value;
       if (/^nummern-vorsatz$/i.test(a)) meta['vorsatz neue punkte'] = ws.getRow(n).getCell(4).value;
     }
     if (!kopfZeile) continue;
@@ -436,6 +442,7 @@ async function excelLesen(arrayBuffer) {
       datum: ausExcelDatum(meta['datum'], true) || heuteISO(),
       ort: zellText(meta['ort / projekt'] || meta['ort'] || meta['projekt']).trim(),
       uid: zellText(meta['kennung']).trim() || undefined,
+      ordner: zellText(meta['projektordner']).trim(),
       ...(nrVorsatz ? { nrVorsatz } : {}),
       ...(nrVorsatzNeu ? { nrVorsatzNeu } : {}),
       eintraege

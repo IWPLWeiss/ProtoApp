@@ -26,13 +26,18 @@
 <header class="kopf keindruck">
   <button class="kopf-zurueck" x-show="ansicht !== 'liste'" @click="zurueck()" aria-label="Zurück">‹ Zurück</button>
   <h1 class="kopf-titel" x-show="!(ansicht === 'protokoll' && umbenennen)" x-text="
-    ansicht === 'liste' ? 'Protokolle' :
+    ansicht === 'liste' ? 'Projekte' :
+    ansicht === 'ordner' ? ordner :
+    ansicht === 'ordnerForm' ? (oform.alt ? 'Projektordner bearbeiten' : 'Neuer Projektordner') :
     ansicht === 'sicherung' ? 'Export / Import' :
     ansicht === 'ergaenzt' ? 'Neu ergänzte Mängel' :
     ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
     ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + punktNr(form, aktuell) : 'Neuer Eintrag') :
     ansicht === 'bericht' ? 'Bericht' :
     (aktuell ? aktuell.titel : '')"></h1>
+  <template x-if="ansicht === 'ordner'">
+    <a class="stift" :href="ordnerLink(ordner) + '/bearbeiten'" aria-label="Projektordner bearbeiten" title="Projektordner bearbeiten" data-test="ordner-bearbeiten"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></a>
+  </template>
   <template x-if="ansicht === 'protokoll' && aktuell && !umbenennen">
     <button type="button" class="stift" @click="umbenennenStart(aktuell)" aria-label="Protokoll umbenennen" title="Umbenennen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button>
   </template>
@@ -47,14 +52,25 @@
 
 <main class="container inhalt" x-cloak>
 
-  <!-- ================= Protokoll-Liste ================= -->
-  <template x-if="ansicht === 'liste'">
+  <!-- ================= Startseite (Projektordner) und Protokolle eines Ordners ================= -->
+  <template x-if="ansicht === 'liste' || ansicht === 'ordner'">
     <section>
       <div class="warnung" x-show="speicherWarnung" x-text="speicherWarnung"></div>
-      <p x-show="!laedt && protokolle.length === 0" class="leer">
-        Noch keine Protokolle.<br>Tippen Sie unten auf <strong>„+ Neues Protokoll“</strong>.
+      <p x-show="!laedt && ansicht === 'liste' && !protokolle.length && !ordnerListe.length" class="leer">
+        Noch keine Projekte.<br>Tippen Sie unten auf <strong>„+ Neuer Projektordner“</strong>.
       </p>
-      <template x-for="p in protokolle" :key="p.id">
+      <p x-show="ansicht === 'ordner' && !protokolleSichtbar.length" class="leer">
+        Noch keine Protokolle in diesem Ordner.<br>Tippen Sie unten auf <strong>„+ Neues Protokoll“</strong>.
+      </p>
+      <template x-for="o in (ansicht === 'liste' ? ordnerListe : [])" :key="o.name">
+        <a class="karte ordner-karte" :href="ordnerLink(o.name)" data-test="ordner">
+          <svg class="ordner-symbol" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+          <div class="karte-haupt"><strong x-text="o.name"></strong><small x-text="o.anzahl + (o.anzahl === 1 ? ' Protokoll' : ' Protokolle')"></small></div>
+          <span class="pille" x-show="o.anzahl" :class="o.offen ? 'pille-offen' : 'pille-erledigt'" x-text="o.offen + ' offen'"></span>
+        </a>
+      </template>
+      <h2 class="abschnitt" x-show="ansicht === 'liste' && protokolleSichtbar.length">Ohne Projektordner</h2>
+      <template x-for="p in protokolleSichtbar" :key="p.id">
         <div class="karte protokoll-karte">
           <a class="protokoll-link" x-show="umbenennen?.id !== p.id" :href="'#/p/' + p.id">
             <div class="karte-haupt">
@@ -78,10 +94,38 @@
           </button>
         </div>
       </template>
-      <p class="unten-link" x-show="protokolle.length"><a href="#/ergaenzt" x-text="'Neu ergänzte Mängel (' + ergaenzt.length + ')'" data-test="ergaenzt-link"></a></p>
-      <p class="unten-link"><a href="#/sicherung">Export / Import (Excel, Sicherung)</a></p>
-      <p class="unten-link klein" data-test="version" x-text="'Version ' + APP_VERSION.slice(1)"></p>
+      <p class="unten-link" x-show="ansicht === 'liste' && protokolle.length"><a href="#/ergaenzt" x-text="'Neu ergänzte Mängel (' + ergaenzt.length + ')'" data-test="ergaenzt-link"></a></p>
+      <p class="unten-link" x-show="ansicht === 'liste'"><a href="#/sicherung">Export / Import (Excel, Sicherung)</a></p>
+      <p class="unten-link klein" x-show="ansicht === 'liste'" data-test="version" x-text="'Version ' + APP_VERSION.slice(1)"></p>
     </section>
+  </template>
+
+  <!-- ================= Projektordner anlegen/bearbeiten ================= -->
+  <template x-if="ansicht === 'ordnerForm'">
+    <form @submit.prevent="ordnerSpeichern()">
+      <label>Name des Projektordners
+        <input type="text" x-model="oform.name" placeholder="z. B. Neubau Musterstraße 12" required autocomplete="off" data-test="ordner-name">
+      </label>
+      <fieldset x-show="protokolle.length" class="ordner-wahl">
+        <legend>Welche Protokolle gehören hinein?</legend>
+        <button type="button" class="secondary outline" x-show="protokolle.length > 1" @click="oformAlleWaehlen()" x-text="oformAlle ? 'Auswahl aufheben' : 'Alle auswählen'"></button>
+        <template x-for="p in protokolle" :key="p.id">
+          <label class="ordner-zeile">
+            <input type="checkbox" x-model="oform.wahl[p.id]">
+            <span><span x-text="p.titel"></span><small x-text="datumDE(p.datum) + ' · ' + p.anzahl + ' Einträge' + (p.ordner && p.ordner !== oform.alt ? ' · bisher in „' + p.ordner + '“' : '')"></small></span>
+          </label>
+        </template>
+        <small>Einträge, Fotos und Nummern bleiben dabei unverändert.</small>
+      </fieldset>
+      <div class="aktionsleiste">
+        <button type="submit">Speichern</button>
+      </div>
+      <template x-if="oform.alt">
+        <div class="gefahrenzone">
+          <button type="button" class="outline loeschen" @click="ordnerAufloesen()">Ordner auflösen (Protokolle bleiben erhalten)</button>
+        </div>
+      </template>
+    </form>
   </template>
 
   <!-- ================= Protokoll anlegen/bearbeiten ================= -->
@@ -93,6 +137,12 @@
       <label>Datum
         <input type="date" x-model="pform.datum">
       </label>
+      <label x-show="ordnerListe.length">Projektordner
+        <select x-model="pform.ordner" data-test="protokoll-ordner">
+          <option value="">– ohne Projektordner –</option>
+          <template x-for="o in ordnerListe" :key="o.name"><option :value="o.name" x-text="o.name" :selected="pform.ordner === o.name"></option></template>
+        </select>
+      </label>
       <label>Ort / Projekt
         <input type="text" x-model="pform.ort" placeholder="z. B. Neubau Musterstraße 12" autocomplete="off">
       </label>
@@ -102,7 +152,7 @@
       </label>
       <label x-show="(pform.nrVorsatz || '').trim()">Vorsatz für neue Punkte (optional)
         <input type="text" x-model="pform.nrVorsatzNeu" placeholder="z. B. N." autocomplete="off" data-test="vorsatz-neu">
-        <small>Neu aufgenommene Punkte bekommen dann eine eigene Reihe, z. B. N.1, N.2 … Leer: Sie laufen in der bisherigen Reihe weiter. Gilt für alle Protokolle mit gleichem Ort und Nummern-Vorsatz.</small>
+        <small>Neu aufgenommene Punkte bekommen dann eine eigene Reihe, z. B. N.1, N.2 … Leer: Sie laufen in der bisherigen Reihe weiter. Gilt für alle Protokolle mit gleichem Nummern-Vorsatz im selben Projektordner oder am selben Ort.</small>
       </label>
       <div class="aktionsleiste">
         <button type="submit">Speichern</button>
@@ -359,7 +409,7 @@
   <!-- ================= Neu ergänzte Mängel (über alle Protokolle) ================= -->
   <template x-if="ansicht === 'ergaenzt'">
     <section>
-      <p class="klein">Alle Punkte, bei denen „Mangel, ergänzt am“ ausgefüllt ist.</p>
+      <p class="klein">Alle neu aufgenommenen Punkte (z. B. N.1) und alle Punkte, bei denen „Mangel, ergänzt am“ ausgefüllt ist.</p>
       <label x-show="ergaenzt.length">Auswahl
         <select x-model="ergaenztWahl" data-test="ergaenzt-wahl">
           <option value="alle">Alle Protokolle</option>
@@ -372,7 +422,7 @@
           <div class="karte-haupt">
             <strong><span x-text="e.nrAnzeige"></span> <span x-text="e.titel"></span></strong>
             <small x-show="e.ort" x-text="e.ort"></small>
-            <small x-text="'ergänzt am ' + datumDE(e.ergaenztAm) + ' · ' + e.protokollTitel"></small>
+            <small x-text="(e.ergaenztAm ? 'ergänzt am ' + datumDE(e.ergaenztAm) : 'erfasst am ' + datumDE(e.datum)) + ' · ' + e.protokollTitel"></small>
           </div>
           <span class="pille" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'" x-text="e.status === 'erledigt' ? 'erledigt' : 'offen'"></span>
         </a>
@@ -412,9 +462,12 @@
 </main>
 
 <!-- ================= Untere Aktionsleiste (Daumenbereich) ================= -->
-<nav class="fuss keindruck" x-cloak x-show="['liste', 'protokoll', 'bericht'].includes(ansicht)">
+<nav class="fuss keindruck" x-cloak x-show="['liste', 'ordner', 'protokoll', 'bericht'].includes(ansicht)">
   <template x-if="ansicht === 'liste'">
-    <button @click="gehe('#/neu')">+ Neues Protokoll</button>
+    <button @click="gehe('#/ordner-neu')">+ Neuer Projektordner</button>
+  </template>
+  <template x-if="ansicht === 'ordner'">
+    <button @click="gehe(ordnerLink(ordner) + '/neu')">+ Neues Protokoll</button>
   </template>
   <template x-if="ansicht === 'protokoll' && aktuell">
     <div class="fuss-reihe">
