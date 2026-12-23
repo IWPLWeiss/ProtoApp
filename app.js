@@ -1,7 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
-const APP_VERSION = 'v10';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
+const APP_VERSION = 'v11';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -148,6 +148,7 @@ document.addEventListener('alpine:init', () => {
     entwurfTimer: null,
     speicherWarnung: '',
     neueFassung: false,
+    umbenennen: null,         // { id, titel } während ein Titel über den Stift geändert wird
     APP_VERSION,
     GRENZE_MAX_EINTRAEGE, GRENZE_MAX_FOTOS,
     arbeitet: '',             // Text während Export/Import läuft
@@ -193,7 +194,7 @@ document.addEventListener('alpine:init', () => {
       });
     },
     fassungUebernehmen() {
-      const ruhig = ['liste', 'protokoll', 'bericht'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt;
+      const ruhig = ['liste', 'protokoll', 'bericht'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt && !this.umbenennen;
       if (this.neueFassung && ruhig) { this.neueFassung = false; location.reload(); }
     },
     async speicherPruefen() {
@@ -218,6 +219,7 @@ document.addEventListener('alpine:init', () => {
       try {
         // Formular wird verlassen (Zurück-Knopf, Wischgeste, anderer Link): nichts darf verloren gehen
         if (this.ansicht === 'eintrag' && this.formAktiv) await this.formVerlassen();
+        if (this.umbenennen) await this.umbenennenSpeichern(true);
         if (teile.length === 0) { await this.ladeProtokolle(); this.ansicht = 'liste'; return; }
         if (teile[0] === 'neu') { this.neuesProtokollForm(); return; }
         if (teile[0] === 'sicherung') { this.ansicht = 'sicherung'; return; }
@@ -273,6 +275,25 @@ document.addEventListener('alpine:init', () => {
       } else {
         const id = await db.protokolle.add({ ...daten, uid: neueUid(), erstellt: new Date().toISOString() });
         this.gehe('#/p/' + id);
+      }
+    },
+    umbenennenStart(p) { this.umbenennen = { id: p.id, titel: p.titel }; },
+    /* Ändert nur den Titel; Ort und Nummern-Vorsatz bleiben unberührt */
+    async umbenennenSpeichern(beimVerlassen) {
+      const u = this.umbenennen;
+      if (!u) return;
+      const titel = (u.titel || '').trim();
+      if (!titel) {
+        if (beimVerlassen) this.umbenennen = null; else this.toast('Bitte einen Titel eingeben.');
+        return;
+      }
+      try {
+        await db.protokolle.update(u.id, { titel, geaendert: new Date().toISOString() });
+        for (const p of [this.aktuell, ...this.protokolle]) if (p && p.id === u.id) p.titel = titel;
+        this.umbenennen = null;
+      } catch (e) {
+        console.error(e);
+        this.toast('Umbenennen fehlgeschlagen: ' + e.message);
       }
     },
     async protokollLoeschen(protokoll) {

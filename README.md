@@ -65,6 +65,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 ## Bedienung
 
 * **+ Neues Protokoll** (unten): Titel, Datum, Ort/Projekt.
+* Der **Stift** neben dem Titel (Übersicht und geöffnetes Protokoll) benennt ein Protokoll direkt um.
 * In der Übersicht löscht der **Papierkorb** rechts neben einem Protokoll dieses mit allen Einträgen und Fotos (mit Sicherheitsabfrage, nicht rückgängig zu machen).
 * Im Protokoll **+ Eintrag**: Nummer wird automatisch hochgezählt, Datum/Uhrzeit automatisch gesetzt. Der **Ort** wird aus dem zuletzt angelegten Eintrag übernommen – nur ändern, wenn er sich ändert.
   * **📷 Foto aufnehmen** öffnet direkt die Kamera, **Aus Mediathek** wählt vorhandene Bilder. Bis zu 3 Fotos; sie werden beim Hinzufügen auf max. 1600 px verkleinert.
@@ -118,7 +119,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v10';` hochzählen (`'v11'`, `'v12'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
+1. In `sw.js` die Zeile `const VERSION = 'v11';` hochzählen (`'v12'`, `'v13'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv (Versionsnummer unten auf der Startseite). Ihre Daten bleiben erhalten.
 
