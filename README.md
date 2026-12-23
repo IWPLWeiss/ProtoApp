@@ -70,8 +70,9 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
   * **📷 Foto aufnehmen** öffnet direkt die Kamera, **Aus Mediathek** wählt vorhandene Bilder. Bis zu 3 Fotos; sie werden beim Hinzufügen auf max. 1600 px verkleinert.
   * ◀ auf einem Foto schiebt es nach vorne (das erste Foto erscheint im Bericht groß).
   * Bei **Ort** werden bereits verwendete Orte vorgeschlagen.
+* **Priorität** (sicherheitsrelevant / technisch notwendig / kosmetisch) per Knopf wählen, **zuständigen Handwerker** aus der Liste wählen (Elektriker, Sanitär/Heizung, Maler/Gipser, Natursteinleger, Parkettleger, Glaser, Türen, Flaschner, Abdichtung/Dachdecker, Sonstige) und die **Maßnahme** ankreuzen (Rückbau, Reparatur oder Fertigstellen – immer nur eins). Nochmal antippen hebt die Auswahl auf.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
-* **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort. Daneben ein **Filter** (alle / nur offene / nur erledigte).
+* **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort, nach Priorität, nach Handwerker. Daneben ein **Filter** (alle / nur offene / nur erledigte / nur sicherheitsrelevante) und ein **Handwerker-Filter** – z. B. für ein PDF nur mit den Punkten des Elektrikers.
 * **Weitere Funktionen** (unter der Liste): Protokoll bearbeiten oder löschen, Nummern neu vergeben (in der angezeigten Reihenfolge), nur dieses Protokoll exportieren.
 
 ### Keine Daten verlieren
@@ -98,7 +99,7 @@ Im Protokoll unten **Bericht** (Vorschau). Der Bericht verwendet die aktuelle So
 ### Excel (.xlsx) – Export und Import
 
 * **Exportieren:** Startseite → ganz unten **„Export / Import“** → **Alle Protokolle als Excel**. Oder im Protokoll unter „Weitere Funktionen“ → **Als Excel-Datei exportieren** (nur dieses Protokoll).
-  Jedes Protokoll wird ein Tabellenblatt: Kopfdaten oben, darunter eine Zeile pro Punkt mit Nr., Titel, Ort, Beschreibung, Status, Datum und bis zu 3 Fotos.
+  Jedes Protokoll wird ein Tabellenblatt: Kopfdaten oben, darunter eine Zeile pro Punkt mit Nr., Titel, Ort, Beschreibung, Status, Priorität, Handwerker, Maßnahme, Datum und bis zu 3 Fotos. Status, Priorität, Handwerker und Maßnahme sind in Excel als Auswahllisten hinterlegt.
 * **Importieren:** „Export / Import“ → **Datei auswählen** → die .xlsx-Datei. Fotos, Status und Datum werden übernommen. Ein Protokoll, das schon in der App ist, wird durch den Stand aus der Datei ersetzt (Erkennung über die Zeile „Kennung“ – bitte nicht löschen); alle anderen Protokolle bleiben unverändert.
 * Sie können die Datei am Mac in Excel oder Numbers bearbeiten (z. B. Texte korrigieren, Punkte ergänzen, Status auf „erledigt“ setzen) und wieder einlesen. Neue Zeilen bekommen automatisch eine Kennung.
 * **Eigene Listen:** Auch selbst angelegte Excel-Tabellen lassen sich einlesen: Kopfzeile mit „Nr.“ in Spalte A und „Titel“, optional „Ort“, „Beschreibung“, „Status“ (offen/erledigt). Jedes Tabellenblatt wird ein Protokoll.
@@ -116,7 +117,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v6';` hochzählen (`'v7'`, `'v8'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v7';` hochzählen (`'v8'`, `'v9'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 

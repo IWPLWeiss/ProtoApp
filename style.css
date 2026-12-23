@@ -202,3 +202,24 @@ section article > button, .mehr > button { width: 100%; margin-bottom: .5rem; mi
 .warnung-voll strong { color: var(--farbe-offen); }
 .aktionsleiste .sicher-hinweis { margin: .5rem 0 1rem; text-align: center; }
 .aktionsleiste button.outline { min-height: 48px; font-size: 1rem; font-weight: 500; }
+
+/* ---------- Priorität / Handwerker / Maßnahme ---------- */
+.werkzeug-breit { grid-column: 1 / -1; }
+.etiketten { display: flex; flex-wrap: wrap; gap: .25rem; margin: .2rem 0; }
+.etikett { font-size: .72rem; padding: .05rem .45rem; border-radius: 6px; background: #eee; color: #444; }
+.etikett-sicherheit { background: var(--farbe-offen); color: #fff; font-weight: 600; }
+.text-rot { color: var(--farbe-offen); font-weight: 600; }
+fieldset.auswahl { border: none; padding: 0; margin: 0 0 1rem; }
+fieldset.auswahl legend { margin-bottom: .4rem; }
+.knopfgruppe { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.knopfgruppe button { margin: 0; min-height: 52px; padding: .3rem .4rem; font-size: .9rem; line-height: 1.15; }
+.gewaehlt { background: var(--pico-primary-background); border-color: var(--pico-primary-background); color: #fff; }
+.gewaehlt-rot { background: var(--farbe-offen); border-color: var(--farbe-offen); }
+label.ankreuzen {
+  display: flex; align-items: center; justify-content: center; gap: .45rem; margin: 0; min-height: 52px;
+  border: 1px solid #ccc; border-radius: var(--pico-border-radius); background: #fff; font-size: .92rem; cursor: pointer;
+}
+label.ankreuzen { gap: .35rem; font-size: .86rem; padding: 0 .25rem; }
+label.ankreuzen input { margin: 0; width: 1.25rem; height: 1.25rem; flex: none; }
+label.ankreuzen input:checked { background-color: var(--pico-primary-background); border-color: var(--pico-primary-background); }
+label.angekreuzt { border-color: var(--pico-primary-background); background: #fff7ed; font-weight: 600; }

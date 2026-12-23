@@ -113,11 +113,18 @@
           <option value="status">offene zuerst</option>
           <option value="neueste">neueste zuerst</option>
           <option value="ort">nach Ort</option>
+          <option value="prioritaet">nach Priorität</option>
+          <option value="gewerk">nach Handwerker</option>
         </select>
         <select x-model="filter" aria-label="Filter">
           <option value="alle">alle</option>
           <option value="offen">nur offene</option>
           <option value="erledigt">nur erledigte</option>
+          <option value="sicherheit">nur sicherheitsrelevante</option>
+        </select>
+        <select x-model="filterGewerk" aria-label="Handwerker" class="werkzeug-breit">
+          <option value="">alle Handwerker</option>
+          <template x-for="g in GEWERKE" :key="g"><option :value="g" x-text="g"></option></template>
         </select>
       </div>
 
@@ -135,6 +142,11 @@
             <div class="eintrag-text">
               <strong><span class="nr" x-text="e.nr"></span> <span x-text="e.titel"></span></strong>
               <small x-show="e.ort" x-text="e.ort"></small>
+              <span class="etiketten" x-show="e.prioritaet || e.gewerk || e.massnahme">
+                <span class="etikett" :class="e.prioritaet === 'sicherheitsrelevant' && 'etikett-sicherheit'" x-show="e.prioritaet" x-text="e.prioritaet"></span>
+                <span class="etikett" x-show="e.gewerk" x-text="e.gewerk"></span>
+                <span class="etikett" x-show="e.massnahme" x-text="e.massnahme"></span>
+              </span>
               <small class="beschr" x-show="e.beschreibung" x-text="e.beschreibung"></small>
               <small class="datum" x-text="datumZeitDE(e.datum) + (fotoUrls[e.id] && fotoUrls[e.id].length > 1 ? ' · ' + fotoUrls[e.id].length + ' Fotos' : '')"></small>
             </div>
@@ -181,6 +193,35 @@
       <label>Titel
         <input type="text" x-model="form.titel" placeholder="Kurzbeschreibung des Punktes" required autocomplete="off">
       </label>
+
+      <fieldset class="auswahl">
+        <legend>Priorität</legend>
+        <div class="knopfgruppe">
+          <template x-for="pr in PRIORITAETEN" :key="pr">
+            <button type="button" :class="form.prioritaet === pr ? (pr === 'sicherheitsrelevant' ? 'gewaehlt gewaehlt-rot' : 'gewaehlt') : 'outline secondary'"
+                    @click="form.prioritaet = form.prioritaet === pr ? '' : pr" x-text="pr" :aria-pressed="form.prioritaet === pr"></button>
+          </template>
+        </div>
+      </fieldset>
+
+      <label>Zuständiger Handwerker
+        <select x-model="form.gewerk">
+          <option value="">– bitte wählen –</option>
+          <template x-for="g in GEWERKE" :key="g"><option :value="g" x-text="g" :selected="form.gewerk === g"></option></template>
+        </select>
+      </label>
+
+      <fieldset class="auswahl">
+        <legend>Maßnahme</legend>
+        <div class="knopfgruppe">
+          <template x-for="m in MASSNAHMEN" :key="m">
+            <label class="ankreuzen" :class="form.massnahme === m && 'angekreuzt'">
+              <input type="checkbox" :checked="form.massnahme === m" @change="form.massnahme = $event.target.checked ? m : ''">
+              <span x-text="m"></span>
+            </label>
+          </template>
+        </div>
+      </fieldset>
 
       <div class="fotos">
         <template x-for="(f, i) in form.fotos" :key="f.url">
@@ -234,7 +275,7 @@
     <section>
       <div class="bericht-hinweis keindruck">
         <p><strong>PDF erstellen</strong> erzeugt eine fertige A4-PDF-Datei. Über <strong>Teilen</strong> können Sie sie drucken, per AirDrop oder Mail senden oder in „Dateien“ sichern.</p>
-        <p x-show="filterText">Es werden <strong x-text="filterText"></strong> gedruckt (Filter in der Liste).</p>
+        <p x-show="filterText">Es werden <strong x-text="filterText"></strong> ins PDF übernommen (Filter in der Liste).</p>
       </div>
       <div class="bericht">
         <header class="bericht-kopf">
@@ -255,7 +296,10 @@
               <h2><span x-text="e.nr + '.'"></span> <span x-text="e.titel"></span></h2>
               <p class="bericht-meta">
                 <span class="bericht-status" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'" x-text="e.status === 'erledigt' ? 'erledigt' : 'offen'"></span>
+                <span x-show="e.prioritaet" :class="e.prioritaet === 'sicherheitsrelevant' && 'text-rot'" x-text="'Priorität: ' + e.prioritaet"></span>
                 <span x-show="e.ort" x-text="'Ort: ' + e.ort"></span>
+                <span x-show="e.gewerk" x-text="'Handwerker: ' + e.gewerk"></span>
+                <span x-show="e.massnahme" x-text="'Maßnahme: ' + e.massnahme"></span>
                 <span x-text="'Erfasst: ' + datumDE(e.datum)"></span>
                 <span x-show="e.erledigtAm" x-text="'Erledigt: ' + datumDE(e.erledigtAm)"></span>
               </p>

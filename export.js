@@ -4,6 +4,18 @@
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
+/* Auswahllisten für Einträge (gelten in App, PDF und Excel) */
+const PRIORITAETEN = ['sicherheitsrelevant', 'technisch notwendig', 'kosmetisch'];
+const GEWERKE = ['Elektriker', 'Sanitär/Heizung', 'Maler/Gipser', 'Natursteinleger', 'Parkettleger', 'Glaser', 'Türen', 'Flaschner', 'Abdichtung/Dachdecker', 'Sonstige'];
+const MASSNAHMEN = ['Rückbau', 'Reparatur', 'Fertigstellen'];
+
+function ausListe(wert, liste, ersatz) {
+  const t = String(wert || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!t) return '';
+  const treffer = liste.find(x => x.toLowerCase() === t) || liste.find(x => x.toLowerCase().startsWith(t) || t.startsWith(x.toLowerCase().split(/[\s/]/)[0]));
+  return treffer || ersatz || '';
+}
+
 const geladeneSkripte = {};
 function ladeSkript(src) {
   if (!geladeneSkripte[src]) {
@@ -121,7 +133,8 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
     const tZeilen = doc.splitTextToSize(`${e.nr}. ${e.titel || ''}`, tb);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-    const meta = [e.ort ? 'Ort: ' + e.ort : '', 'Erfasst: ' + datumDE(e.datum), e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
+    const meta = [e.ort ? 'Ort: ' + e.ort : '', e.gewerk ? 'Handwerker: ' + e.gewerk : '', e.massnahme ? 'Maßnahme: ' + e.massnahme : '',
+      'Erfasst: ' + datumDE(e.datum), e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
       .filter(Boolean).join('   ');
     const mZeilen = doc.splitTextToSize(meta, tb);
     doc.setFontSize(10);
@@ -143,7 +156,13 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
     doc.setFontSize(8.5);
     const erledigt = e.status === 'erledigt';
     doc.setTextColor(...(erledigt ? GRUEN : ROT));
-    doc.text(erledigt ? 'ERLEDIGT' : 'OFFEN', tx, ty);
+    const stText = erledigt ? 'ERLEDIGT' : 'OFFEN';
+    doc.text(stText, tx, ty);
+    if (e.prioritaet) {
+      const px = tx + doc.getTextWidth(stText) + 4;
+      doc.setTextColor(...(e.prioritaet === 'sicherheitsrelevant' ? ROT : GRAU));
+      doc.text('Priorität: ' + e.prioritaet, px, ty);
+    }
     ty += 4.5 - 0.7;
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...GRAU);
     for (const z of mZeilen) { doc.text(z, tx, ty); ty += 3.8; }
@@ -171,7 +190,8 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
 }
 
 /* ================= Excel ================= */
-const SPALTEN = ['Nr.', 'Titel', 'Ort', 'Beschreibung', 'Status', 'Erfasst', 'Erledigt am', 'Foto 1', 'Foto 2', 'Foto 3', 'Kennung'];
+const SPALTEN = ['Nr.', 'Titel', 'Ort', 'Beschreibung', 'Status', 'Priorität', 'Handwerker', 'Maßnahme', 'Erfasst', 'Erledigt am', 'Foto 1', 'Foto 2', 'Foto 3', 'Kennung'];
+const SP_FOTO = 11; // erste Fotospalte (1-basiert)
 const KOPFZEILE = 6;
 
 /* Excel speichert Datum ohne Zeitzone: lokale Uhrzeit als "UTC" ablegen, damit Excel sie unverändert zeigt */
@@ -240,9 +260,9 @@ async function protokolleAlsExcel(liste) {
       pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } }
     });
     ws.pageSetup.printTitlesRow = `${KOPFZEILE}:${KOPFZEILE}`;
-    const breiten = [13, 28, 18, 48, 10, 16, 12, 19, 19, 19, 12];
+    const breiten = [13, 28, 18, 48, 10, 19, 21, 14, 16, 12, 19, 19, 19, 12];
     breiten.forEach((b, i) => { ws.getColumn(i + 1).width = b; });
-    ws.getColumn(11).hidden = true;
+    ws.getColumn(14).hidden = true;
 
     const kopf = [['Titel', p.titel || ''], ['Datum', alsExcelDatum(p.datum, false)], ['Ort / Projekt', p.ort || ''], ['Kennung', p.uid || '']];
     kopf.forEach(([k, v], i) => {
@@ -263,23 +283,33 @@ async function protokolleAlsExcel(liste) {
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEF' } };
       c.border = rahmen;
     });
-    ws.autoFilter = { from: { row: KOPFZEILE, column: 1 }, to: { row: KOPFZEILE, column: 7 } };
+    ws.autoFilter = { from: { row: KOPFZEILE, column: 1 }, to: { row: KOPFZEILE, column: 10 } };
+    // Auswahllisten in Excel (auch für neue Zeilen beim Bearbeiten am Mac)
+    const liste = l => ({ type: 'list', allowBlank: true, formulae: ['"' + l.join(',') + '"'] });
+    for (let z = KOPFZEILE + 1; z <= KOPFZEILE + Math.max(eintraege.length + 50, 100); z++) {
+      ws.getCell(z, 5).dataValidation = liste(['offen', 'erledigt']);
+      ws.getCell(z, 6).dataValidation = liste(PRIORITAETEN);
+      ws.getCell(z, 7).dataValidation = liste(GEWERKE);
+      ws.getCell(z, 8).dataValidation = liste(MASSNAHMEN);
+    }
 
     let zeile = KOPFZEILE + 1;
     for (const e of eintraege) {
       const r = ws.getRow(zeile);
       r.values = [e.nr, e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
+        e.prioritaet || '', e.gewerk || '', e.massnahme || '',
         alsExcelDatum(e.datum, true), alsExcelDatum(e.erledigtAm, false), null, null, null, e.uid || ''];
-      r.getCell(6).numFmt = 'dd.mm.yyyy hh:mm';
-      r.getCell(7).numFmt = 'dd.mm.yyyy';
-      for (let i = 1; i <= 10; i++) {
+      r.getCell(9).numFmt = 'dd.mm.yyyy hh:mm';
+      r.getCell(10).numFmt = 'dd.mm.yyyy';
+      for (let i = 1; i <= 13; i++) {
         const c = r.getCell(i);
-        c.alignment = { vertical: 'top', wrapText: i <= 4 };
+        c.alignment = { vertical: 'top', wrapText: i <= 4 || (i >= 6 && i <= 8) };
         c.border = rahmen;
       }
       const st = r.getCell(5);
       st.font = { bold: true, color: { argb: e.status === 'erledigt' ? 'FF1E7A34' : 'FFB3261E' } };
       st.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: e.status === 'erledigt' ? 'FFE2F4E6' : 'FFFDE7E5' } };
+      if (e.prioritaet === 'sicherheitsrelevant') r.getCell(6).font = { bold: true, color: { argb: 'FFB3261E' } };
 
       const fotos = (e.fotos || []).slice(0, 3);
       if (fotos.length) r.height = 100;
@@ -287,7 +317,7 @@ async function protokolleAlsExcel(liste) {
         const bild = await pdfBild(fotos[j], 1200, 0.8); // 1200 px reichen für Bericht und Re-Import
         const g = einpassen(bild.w, bild.h, 132, 128);
         const id = wb.addImage({ buffer: bild.data.buffer, extension: 'jpeg' });
-        ws.addImage(id, { tl: { col: 7 + j + 0.05, row: zeile - 1 + 0.05 }, ext: { width: Math.round(g.w), height: Math.round(g.h) }, editAs: 'oneCell' });
+        ws.addImage(id, { tl: { col: SP_FOTO - 1 + j + 0.05, row: zeile - 1 + 0.05 }, ext: { width: Math.round(g.w), height: Math.round(g.h) }, editAs: 'oneCell' });
       }
       zeile++;
     }
@@ -319,7 +349,9 @@ async function excelLesen(arrayBuffer) {
       const t = zellText(c.value).trim().toLowerCase();
       const schluessel = t.startsWith('nr') ? 'nr' : t.startsWith('titel') ? 'titel' : t === 'ort' ? 'ort'
         : t.startsWith('beschreibung') ? 'beschreibung' : t.startsWith('status') ? 'status' : t.startsWith('erfasst') ? 'datum'
-        : t.startsWith('erledigt') ? 'erledigtAm' : t.startsWith('kennung') ? 'uid' : null;
+        : t.startsWith('erledigt') ? 'erledigtAm' : t.startsWith('kennung') ? 'uid'
+        : t.startsWith('priorit') ? 'prioritaet' : (t.startsWith('handwerker') || t.startsWith('gewerk') || t.startsWith('zuständig')) ? 'gewerk'
+        : (t.startsWith('maßnahme') || t.startsWith('massnahme')) ? 'massnahme' : null;
       if (schluessel && !sp[schluessel]) sp[schluessel] = col;
     });
     if (!sp.titel) continue;
@@ -352,6 +384,9 @@ async function excelLesen(arrayBuffer) {
         ort: zellText(wert('ort')).trim(),
         beschreibung,
         status: /erledigt|^ja$|^x$|✓/i.test(zellText(wert('status')).trim()) ? 'erledigt' : 'offen',
+        prioritaet: ausListe(zellText(wert('prioritaet')), PRIORITAETEN),
+        gewerk: ausListe(zellText(wert('gewerk')), GEWERKE, 'Sonstige'),
+        massnahme: ausListe(zellText(wert('massnahme')), MASSNAHMEN),
         datum: ausExcelDatum(wert('datum'), false) || new Date().toISOString(),
         erledigtAm: ausExcelDatum(wert('erledigtAm'), false),
         uid: zellText(wert('uid')).trim() || undefined,

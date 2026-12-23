@@ -133,6 +133,8 @@ document.addEventListener('alpine:init', () => {
     fotoUrls: {},            // eintragId -> [objectURL]
     sortierung: localStorage.getItem('bp-sortierung') || 'manuell',
     filter: 'alle',
+    filterGewerk: '',
+    PRIORITAETEN, GEWERKE, MASSNAHMEN,
     pform: {},
     form: { fotos: [] },
     fotoLaedt: false,
@@ -338,12 +340,21 @@ document.addEventListener('alpine:init', () => {
       else if (s === 'status') l.sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || a.nr - b.nr);
       else if (s === 'neueste') l.sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || b.nr - a.nr);
       else if (s === 'ort') l.sort((a, b) => (a.ort || '').localeCompare(b.ort || '', 'de') || a.nr - b.nr);
+      else if (s === 'prioritaet') {
+        const rang = e => { const i = PRIORITAETEN.indexOf(e.prioritaet); return i < 0 ? 9 : i; };
+        l.sort((a, b) => rang(a) - rang(b) || a.nr - b.nr);
+      } else if (s === 'gewerk') {
+        const rang = e => { const i = GEWERKE.indexOf(e.gewerk); return i < 0 ? 99 : i; };
+        l.sort((a, b) => rang(a) - rang(b) || a.nr - b.nr);
+      }
       return l;
     },
     get sichtbareEintraege() {
       let l = this.eintraege;
       if (this.filter === 'offen') l = l.filter(e => e.status !== 'erledigt');
       if (this.filter === 'erledigt') l = l.filter(e => e.status === 'erledigt');
+      if (this.filter === 'sicherheit') l = l.filter(e => e.prioritaet === 'sicherheitsrelevant');
+      if (this.filterGewerk) l = l.filter(e => (e.gewerk || '') === this.filterGewerk);
       return this.sortiert(l);
     },
     get anzahlOffen() { return this.eintraege.filter(e => e.status !== 'erledigt').length; },
@@ -355,7 +366,7 @@ document.addEventListener('alpine:init', () => {
     },
     formFingerabdruck(f) {
       f = f || this.form;
-      return JSON.stringify([f.titel || '', f.ort || '', f.beschreibung || '', f.status, Number(f.nr) || 0, (f.fotos || []).map(x => x.url)]);
+      return JSON.stringify([f.titel || '', f.ort || '', f.beschreibung || '', f.status, Number(f.nr) || 0, f.prioritaet || '', f.gewerk || '', f.massnahme || '', (f.fotos || []).map(x => x.url)]);
     },
     get formGeaendert() { return this.formAktiv && this.formFingerabdruck() !== this.formStart; },
     /* Entwurf zurückholen, falls für genau dieses Formular einer existiert */
@@ -385,7 +396,7 @@ document.addEventListener('alpine:init', () => {
           schluessel: 'aktuell',
           protokollId: f.protokollId,
           eintragId: f.id || null,
-          daten: { nr: f.nr, titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, datum: f.datum, erledigtAm: f.erledigtAm || null },
+          daten: { nr: f.nr, titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, prioritaet: f.prioritaet || '', gewerk: f.gewerk || '', massnahme: f.massnahme || '', datum: f.datum, erledigtAm: f.erledigtAm || null },
           fotos: f.fotos.map(x => blobSpeicher.get(x.url)).filter(Boolean),
           start: this.formStart,
           zeit: new Date().toISOString()
@@ -418,7 +429,7 @@ document.addEventListener('alpine:init', () => {
       const nr = this.eintraege.reduce((m, e) => Math.max(m, e.nr || 0), 0) + 1;
       // Ort aus dem zuletzt angelegten Eintrag übernehmen
       const letzter = this.eintraege.reduce((m, e) => (!m || e.id > m.id ? e : m), null);
-      this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', datum: new Date().toISOString(), fotos: [] };
+      this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', datum: new Date().toISOString(), fotos: [] };
       this.formStart = this.formFingerabdruck();
       this.formAktiv = true;
       this.ansicht = 'eintrag';
@@ -489,6 +500,9 @@ document.addEventListener('alpine:init', () => {
         ort: (f.ort || '').trim(),
         beschreibung: (f.beschreibung || '').trim(),
         status: f.status === 'erledigt' ? 'erledigt' : 'offen',
+        prioritaet: PRIORITAETEN.includes(f.prioritaet) ? f.prioritaet : '',
+        gewerk: GEWERKE.includes(f.gewerk) ? f.gewerk : '',
+        massnahme: MASSNAHMEN.includes(f.massnahme) ? f.massnahme : '',
         nr: Number(f.nr) || 1,
         fotos, vorschauen,
         geaendert: new Date().toISOString()
@@ -584,7 +598,12 @@ document.addEventListener('alpine:init', () => {
       return ios && standalone;
     },
     get filterText() {
-      return this.filter === 'offen' ? 'nur offene Punkte' : this.filter === 'erledigt' ? 'nur erledigte Punkte' : '';
+      const t = [];
+      if (this.filter === 'offen') t.push('nur offene Punkte');
+      if (this.filter === 'erledigt') t.push('nur erledigte Punkte');
+      if (this.filter === 'sicherheit') t.push('nur sicherheitsrelevante Punkte');
+      if (this.filterGewerk) t.push('Handwerker: ' + this.filterGewerk);
+      return t.join(', ');
     },
 
     /* ---------- Export: gemeinsame Bereitstellung ---------- */
