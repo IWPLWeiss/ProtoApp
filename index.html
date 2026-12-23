@@ -25,13 +25,23 @@
 <!-- ================= Kopfzeile ================= -->
 <header class="kopf keindruck">
   <button class="kopf-zurueck" x-show="ansicht !== 'liste'" @click="zurueck()" aria-label="Zurück">‹ Zurück</button>
-  <h1 class="kopf-titel" x-text="
+  <h1 class="kopf-titel" x-show="!(ansicht === 'protokoll' && umbenennen)" x-text="
     ansicht === 'liste' ? 'Protokolle' :
     ansicht === 'sicherung' ? 'Export / Import' :
     ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
     ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + nrText(form.nr, aktuell) : 'Neuer Eintrag') :
     ansicht === 'bericht' ? 'Bericht' :
     (aktuell ? aktuell.titel : '')"></h1>
+  <template x-if="ansicht === 'protokoll' && aktuell && !umbenennen">
+    <button type="button" class="stift" @click="umbenennenStart(aktuell)" aria-label="Protokoll umbenennen" title="Umbenennen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button>
+  </template>
+  <template x-if="ansicht === 'protokoll' && umbenennen">
+    <form class="umbenennen im-kopf" @submit.prevent="umbenennenSpeichern()">
+      <input type="text" x-model="umbenennen.titel" x-init="$el.focus()" @keydown.escape="umbenennen = null" aria-label="Neuer Titel" autocomplete="off" enterkeyhint="done" data-test="umbenennen">
+      <button type="submit">Speichern</button>
+      <button type="button" class="secondary outline" @click="umbenennen = null">Abbrechen</button>
+    </form>
+  </template>
 </header>
 
 <main class="container inhalt" x-cloak>
@@ -45,9 +55,9 @@
       </p>
       <template x-for="p in protokolle" :key="p.id">
         <div class="karte protokoll-karte">
-          <a class="protokoll-link" :href="'#/p/' + p.id">
+          <a class="protokoll-link" x-show="umbenennen?.id !== p.id" :href="'#/p/' + p.id">
             <div class="karte-haupt">
-              <strong x-text="p.titel"></strong>
+              <strong><span x-text="p.titel"></span><button type="button" class="stift" @click.prevent.stop="umbenennenStart(p)" :aria-label="'Protokoll ' + p.titel + ' umbenennen'" title="Umbenennen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button></strong>
               <small x-text="datumDE(p.datum) + (p.ort ? ' · ' + p.ort : '')"></small>
             </div>
             <div class="karte-zahlen">
@@ -55,7 +65,14 @@
               <small x-text="p.anzahl + ' Einträge'"></small>
             </div>
           </a>
-          <button type="button" class="karte-loeschen" @click="protokollLoeschen(p)" :aria-label="'Protokoll ' + p.titel + ' löschen'" title="Protokoll löschen">
+          <template x-if="umbenennen?.id === p.id">
+            <form class="umbenennen in-liste" @submit.prevent="umbenennenSpeichern()">
+              <input type="text" x-model="umbenennen.titel" x-init="$el.focus()" @keydown.escape="umbenennen = null" aria-label="Neuer Titel" autocomplete="off" enterkeyhint="done" data-test="umbenennen">
+              <button type="submit">Speichern</button>
+              <button type="button" class="secondary outline" @click="umbenennen = null">Abbrechen</button>
+            </form>
+          </template>
+          <button type="button" class="karte-loeschen" x-show="umbenennen?.id !== p.id" @click="protokollLoeschen(p)" :aria-label="'Protokoll ' + p.titel + ' löschen'" title="Protokoll löschen">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zM6 9h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>
           </button>
         </div>
