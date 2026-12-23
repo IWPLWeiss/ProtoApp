@@ -236,13 +236,13 @@ document.addEventListener('alpine:init', () => {
     },
     neuesProtokollForm() {
       this.aktuell = null;
-      this.pform = { titel: '', datum: heuteISO(), ort: '' };
+      this.pform = { titel: '', datum: heuteISO(), ort: '', nrVorsatz: '' };
       this.ansicht = 'protokollForm';
     },
     async protokollSpeichern() {
       const titel = (this.pform.titel || '').trim();
       if (!titel) { this.toast('Bitte einen Titel eingeben.'); return; }
-      const daten = { titel, datum: this.pform.datum || heuteISO(), ort: (this.pform.ort || '').trim() };
+      const daten = { titel, datum: this.pform.datum || heuteISO(), ort: (this.pform.ort || '').trim(), nrVorsatz: vorsatzNormal(this.pform.nrVorsatz) };
       if (this.pform.id) {
         await db.protokolle.update(this.pform.id, { ...daten, geaendert: new Date().toISOString() });
         this.gehe('#/p/' + this.pform.id);
@@ -313,14 +313,14 @@ document.addEventListener('alpine:init', () => {
       try {
         let neueId;
         await db.transaction('rw', db.protokolle, db.eintraege, async () => {
-          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', erstellt: new Date().toISOString() });
+          neueId = await db.protokolle.add({ uid: neueUid(), titel: alt.titel + ' – Fortsetzung', datum: heuteISO(), ort: alt.ort || '', nrVorsatz: alt.nrVorsatz || '', erstellt: new Date().toISOString() });
           let k = 0;
           for (const o of offene) {
             const e = await db.eintraege.get(o.id);
             if (!e) continue;
             k++;
             const { id, uid, protokollId, ...rest } = e;
-            await db.eintraege.add({ ...rest, uid: neueUid(), protokollId: neueId, nr: k, sort: k, ausProtokoll: alt.titel });
+            await db.eintraege.add({ ...rest, uid: neueUid(), protokollId: neueId, nr: alt.nrVorsatz ? o.nr : k, sort: k, ausProtokoll: alt.titel });
           }
         });
         this.toast('Neues Protokoll angelegt.');
@@ -549,7 +549,7 @@ document.addEventListener('alpine:init', () => {
     },
     async eintragLoeschen() {
       if (!this.form.id) return;
-      if (!confirm(`Eintrag Nr. ${this.form.nr} „${this.form.titel}“ löschen?`)) return;
+      if (!confirm(`Eintrag Nr. ${nrText(this.form.nr, this.aktuell)} „${this.form.titel}“ löschen?`)) return;
       this.formAktiv = false;
       await this.entwurfLoeschen();
       await db.eintraege.delete(this.form.id);
@@ -579,7 +579,8 @@ document.addEventListener('alpine:init', () => {
       });
     },
     async neuNummerieren() {
-      if (!confirm('Alle Einträge in der aktuell angezeigten Reihenfolge neu durchnummerieren (1, 2, 3 …)?\n\nGefilterte (ausgeblendete) Einträge werden hinten angehängt.')) return;
+      if (!confirm('Alle Einträge in der aktuell angezeigten Reihenfolge neu durchnummerieren (1, 2, 3 …)?\n\nGefilterte (ausgeblendete) Einträge werden hinten angehängt.' +
+        (this.aktuell.nrVorsatz ? '\n\nAchtung: Die Nummern stimmen danach nicht mehr mit dem Originalprotokoll überein.' : ''))) return;
       const sichtbar = this.sichtbareEintraege;
       const rest = this.eintraege.filter(e => !sichtbar.includes(e)).sort((a, b) => a.nr - b.nr);
       const reihenfolge = [...sichtbar, ...rest];
@@ -785,7 +786,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     /* ---------- Anzeige-Helfer ---------- */
-    datumDE, datumZeitDE
+    datumDE, datumZeitDE, nrText
   }));
 });
 
