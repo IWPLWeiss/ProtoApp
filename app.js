@@ -1,6 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
+const APP_VERSION = 'v9';       // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -146,6 +147,8 @@ document.addEventListener('alpine:init', () => {
     formStart: '',            // Fingerabdruck beim Öffnen – zum Erkennen von Änderungen
     entwurfTimer: null,
     speicherWarnung: '',
+    neueFassung: false,
+    APP_VERSION,
     GRENZE_MAX_EINTRAEGE, GRENZE_MAX_FOTOS,
     arbeitet: '',             // Text während Export/Import läuft
     MAX_FOTOS,
@@ -154,12 +157,13 @@ document.addEventListener('alpine:init', () => {
       if (navigator.storage && navigator.storage.persist) {
         try { await navigator.storage.persist(); } catch (e) { /* egal */ }
       }
-      window.addEventListener('hashchange', () => this.route());
+      window.addEventListener('hashchange', async () => { await this.route(); this.fassungUebernehmen(); });
       // Formular laufend als Entwurf sichern
       this.$watch('form', () => this.entwurfVormerken(), { deep: true });
       const sofortSichern = () => { if (this.formAktiv) { clearTimeout(this.entwurfTimer); this.entwurfSichern(); } };
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sofortSichern(); });
       window.addEventListener('pagehide', sofortSichern);
+      this.aktualisierungBeobachten();
       // Liegt ein ungesicherter Eintrag vor (z. B. App wurde beim Fotografieren von iOS beendet)? Dann dorthin zurück.
       try {
         const ent = await db.entwurf.get('aktuell');
@@ -170,7 +174,27 @@ document.addEventListener('alpine:init', () => {
       } catch (e) { console.warn(e); }
       await this.route();
       this.laedt = false;
+      this.fassungUebernehmen();
       this.speicherPruefen();
+    },
+    /* Neue App-Fassung: beim Zurückkehren in die App danach suchen und sie übernehmen, sobald nichts offen ist */
+    aktualisierungBeobachten() {
+      if (!('serviceWorker' in navigator)) return;
+      const sw = navigator.serviceWorker;
+      let warAktiv = !!sw.controller; // beim allerersten Start ist nichts zu aktualisieren
+      sw.addEventListener('controllerchange', () => {
+        if (warAktiv) { this.neueFassung = true; this.fassungUebernehmen(); }
+        warAktiv = true;
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        this.fassungUebernehmen();
+        sw.getRegistration().then(r => r && r.update()).catch(() => { /* offline */ });
+      });
+    },
+    fassungUebernehmen() {
+      const ruhig = ['liste', 'protokoll', 'bericht'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt;
+      if (this.neueFassung && ruhig) { this.neueFassung = false; location.reload(); }
     },
     async speicherPruefen() {
       try {
@@ -793,6 +817,6 @@ document.addEventListener('alpine:init', () => {
 /* ---------- Service Worker ---------- */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(e => console.warn('Service Worker nicht registriert:', e));
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(e => console.warn('Service Worker nicht registriert:', e));
   });
 }
