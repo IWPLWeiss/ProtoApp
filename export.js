@@ -139,10 +139,10 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
     const tx = fotos.length ? RAND + FOTO_B + ABSTAND : RAND;
     const tb = 210 - RAND - tx;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
-    const tZeilen = doc.splitTextToSize(`${nrText(e.nr, p)}${p.nrVorsatz ? '' : '.'} ${e.titel || ''}`, tb);
+    const tZeilen = doc.splitTextToSize(`${e.nrAnzeige || nrText(e.nr, p) + (p.nrVorsatz ? '' : '.')} ${e.titel || ''}`, tb);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-    const meta = [e.ort ? 'Ort: ' + e.ort : '', e.gewerk ? 'Handwerker: ' + e.gewerk : '', e.massnahme ? 'Maßnahme: ' + e.massnahme : '',
-      'Erfasst: ' + datumDE(e.datum), e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
+    const meta = [e.protokollTitel ? 'Protokoll: ' + e.protokollTitel : '', e.ort ? 'Ort: ' + e.ort : '', e.gewerk ? 'Handwerker: ' + e.gewerk : '', e.massnahme ? 'Maßnahme: ' + e.massnahme : '',
+      'Erfasst: ' + datumDE(e.datum), e.ergaenztAm ? 'Mangel, ergänzt am: ' + datumDE(e.ergaenztAm) : '', e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
       .filter(Boolean).join('   ');
     const mZeilen = doc.splitTextToSize(meta, tb);
     doc.setFontSize(10);
@@ -198,9 +198,10 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
 }
 
 /* ================= Excel ================= */
-const SPALTEN = ['Nr.', 'Titel', 'Ort', 'Beschreibung', 'Status', 'Priorität', 'Handwerker', 'Maßnahme', 'Erfasst', 'Erledigt am', 'Foto 1', 'Foto 2', 'Foto 3', 'Kennung'];
-const SP_FOTO = 11; // erste Fotospalte (1-basiert)
+const SPALTEN = ['Nr.', 'Titel', 'Ort', 'Beschreibung', 'Status', 'Priorität', 'Handwerker', 'Maßnahme', 'Erfasst', 'Erledigt am', 'Mangel, ergänzt am', 'Foto 1', 'Foto 2', 'Foto 3', 'Kennung'];
+const SP_FOTO = 12; // erste Fotospalte (1-basiert)
 const KOPFZEILE = 6;
+const AUSZUG = 'auszug'; // Kennung einer Liste aus mehreren Protokollen: nur zum Lesen, nicht zum Einlesen
 
 /* Excel speichert Datum ohne Zeitzone: lokale Uhrzeit als "UTC" ablegen, damit Excel sie unverändert zeigt */
 function alsExcelDatum(iso, mitZeit) {
@@ -268,11 +269,12 @@ async function protokolleAlsExcel(liste) {
       pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } }
     });
     ws.pageSetup.printTitlesRow = `${KOPFZEILE}:${KOPFZEILE}`;
-    const breiten = [13, 28, 18, 48, 10, 19, 21, 14, 16, 12, 19, 19, 19, 12];
+    const breiten = [13, 28, 18, 48, 10, 19, 21, 14, 16, 12, 14, 19, 19, 19, 12];
     breiten.forEach((b, i) => { ws.getColumn(i + 1).width = b; });
-    ws.getColumn(14).hidden = true;
+    ws.getColumn(15).hidden = true;
+    if (p.auszug) ws.getColumn(16).width = 34;
 
-    const kopf = [['Titel', p.titel || ''], ['Datum', alsExcelDatum(p.datum, false)], ['Ort / Projekt', p.ort || ''], ['Kennung', p.uid || '']];
+    const kopf = [['Titel', p.titel || ''], ['Datum', alsExcelDatum(p.datum, false)], ['Ort / Projekt', p.ort || ''], ['Kennung', p.auszug ? AUSZUG : p.uid || '']];
     if (p.nrVorsatz) kopf.push(['Nummern-Vorsatz', p.nrVorsatz]);
     kopf.forEach(([k, v], i) => {
       const r = ws.getRow(i + 1);
@@ -286,13 +288,13 @@ async function protokolleAlsExcel(liste) {
     ws.getRow(4).getCell(2).font = { color: { argb: 'FF999999' }, size: 8 };
 
     const kz = ws.getRow(KOPFZEILE);
-    SPALTEN.forEach((s, i) => {
+    [...SPALTEN, ...(p.auszug ? ['Protokoll'] : [])].forEach((s, i) => {
       const c = kz.getCell(i + 1);
       c.value = s; c.font = { bold: true };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEF' } };
       c.border = rahmen;
     });
-    ws.autoFilter = { from: { row: KOPFZEILE, column: 1 }, to: { row: KOPFZEILE, column: 10 } };
+    ws.autoFilter = { from: { row: KOPFZEILE, column: 1 }, to: { row: KOPFZEILE, column: 11 } };
     // Auswahllisten in Excel (auch für neue Zeilen beim Bearbeiten am Mac)
     const liste = l => ({ type: 'list', allowBlank: true, formulae: ['"' + l.join(',') + '"'] });
     for (let z = KOPFZEILE + 1; z <= KOPFZEILE + Math.max(eintraege.length + 50, 100); z++) {
@@ -306,13 +308,18 @@ async function protokolleAlsExcel(liste) {
     let zeile = KOPFZEILE + 1;
     for (const e of eintraege) {
       const r = ws.getRow(zeile);
-      r.values = [p.nrVorsatz ? nrText(e.nr, p) : e.nr, e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
+      r.values = [e.nrAnzeige || (p.nrVorsatz ? nrText(e.nr, p) : e.nr), e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
         e.prioritaet || '', e.gewerk || '', e.massnahme || '',
-        alsExcelDatum(e.datum, true), alsExcelDatum(e.erledigtAm, false), null, null, null, e.uid || ''];
-      if (p.nrVorsatz) r.getCell(1).numFmt = '@';
+        alsExcelDatum(e.datum, true), alsExcelDatum(e.erledigtAm, false), alsExcelDatum(e.ergaenztAm, false), null, null, null, p.auszug ? '' : e.uid || ''];
+      if (p.auszug) {
+        const c = r.getCell(16);
+        c.value = e.protokollTitel || ''; c.alignment = { vertical: 'top', wrapText: true }; c.border = rahmen;
+      }
+      if (p.nrVorsatz || p.auszug) r.getCell(1).numFmt = '@';
       r.getCell(9).numFmt = 'dd.mm.yyyy hh:mm';
       r.getCell(10).numFmt = 'dd.mm.yyyy';
-      for (let i = 1; i <= 13; i++) {
+      r.getCell(11).numFmt = 'dd.mm.yyyy';
+      for (let i = 1; i <= 14; i++) {
         const c = r.getCell(i);
         c.alignment = { vertical: 'top', wrapText: i <= 4 || (i >= 6 && i <= 8) };
         c.border = rahmen;
@@ -343,6 +350,7 @@ async function excelLesen(arrayBuffer) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(arrayBuffer);
   const ergebnis = [];
+  let auszug = false;
 
   for (const ws of wb.worksheets) {
     const meta = {};
@@ -353,6 +361,7 @@ async function excelLesen(arrayBuffer) {
       if (a) meta[a.toLowerCase()] = ws.getRow(n).getCell(2).value;
     }
     if (!kopfZeile) continue;
+    if (zellText(meta['kennung']).trim() === AUSZUG) { auszug = true; continue; }
 
     // Spalten anhand der Überschriften finden (Reihenfolge darf abweichen)
     const sp = {};
@@ -360,7 +369,7 @@ async function excelLesen(arrayBuffer) {
       const t = zellText(c.value).trim().toLowerCase();
       const schluessel = t.startsWith('nr') ? 'nr' : t.startsWith('titel') ? 'titel' : t === 'ort' ? 'ort'
         : t.startsWith('beschreibung') ? 'beschreibung' : t.startsWith('status') ? 'status' : t.startsWith('erfasst') ? 'datum'
-        : t.startsWith('erledigt') ? 'erledigtAm' : t.startsWith('kennung') ? 'uid'
+        : t.startsWith('erledigt') ? 'erledigtAm' : t.startsWith('mangel') ? 'ergaenztAm' : t.startsWith('kennung') ? 'uid'
         : t.startsWith('priorit') ? 'prioritaet' : (t.startsWith('handwerker') || t.startsWith('gewerk') || t.startsWith('zuständig')) ? 'gewerk'
         : (t.startsWith('maßnahme') || t.startsWith('massnahme')) ? 'massnahme' : null;
       if (schluessel && !sp[schluessel]) sp[schluessel] = col;
@@ -402,6 +411,7 @@ async function excelLesen(arrayBuffer) {
         massnahme: ausListe(zellText(wert('massnahme')), MASSNAHMEN),
         datum: ausExcelDatum(wert('datum'), false) || new Date().toISOString(),
         erledigtAm: ausExcelDatum(wert('erledigtAm'), false),
+        ergaenztAm: ausExcelDatum(wert('ergaenztAm'), true) || '',
         uid: zellText(wert('uid')).trim() || undefined,
         sort: eintraege.length + 1,
         fotos
@@ -416,5 +426,6 @@ async function excelLesen(arrayBuffer) {
       eintraege
     });
   }
+  if (!ergebnis.length && auszug) throw new Error('Diese Excel-Datei ist nur ein Auszug (neu ergänzte Mängel) und wird nicht eingelesen. Bitte ein ganzes Protokoll exportieren und bearbeiten.');
   return ergebnis;
 }

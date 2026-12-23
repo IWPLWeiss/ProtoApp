@@ -28,6 +28,7 @@
   <h1 class="kopf-titel" x-show="!(ansicht === 'protokoll' && umbenennen)" x-text="
     ansicht === 'liste' ? 'Protokolle' :
     ansicht === 'sicherung' ? 'Export / Import' :
+    ansicht === 'ergaenzt' ? 'Neu ergänzte Mängel' :
     ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
     ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + nrText(form.nr, aktuell) : 'Neuer Eintrag') :
     ansicht === 'bericht' ? 'Bericht' :
@@ -77,6 +78,7 @@
           </button>
         </div>
       </template>
+      <p class="unten-link" x-show="protokolle.length"><a href="#/ergaenzt" x-text="'Neu ergänzte Mängel (' + ergaenzt.length + ')'" data-test="ergaenzt-link"></a></p>
       <p class="unten-link"><a href="#/sicherung">Export / Import (Excel, Sicherung)</a></p>
       <p class="unten-link klein" data-test="version" x-text="'Version ' + APP_VERSION.slice(1)"></p>
     </section>
@@ -143,6 +145,7 @@
           <option value="offen">nur offene</option>
           <option value="erledigt">nur erledigte</option>
           <option value="sicherheit">nur sicherheitsrelevante</option>
+          <option value="ergaenzt">nur neu ergänzte Mängel</option>
         </select>
         <select x-model="filterGewerk" aria-label="Handwerker" class="werkzeug-breit">
           <option value="">alle Handwerker</option>
@@ -211,6 +214,10 @@
           <button type="button" :class="form.status === 'erledigt' ? 'aktiv-erledigt' : 'outline secondary'" @click="form.status = 'erledigt'">erledigt</button>
         </div>
       </div>
+
+      <label>Mangel, ergänzt am (optional)
+        <input type="date" x-model="form.ergaenztAm" data-test="ergaenzt">
+      </label>
 
       <label>Titel
         <input type="text" x-model="form.titel" placeholder="Kurzbeschreibung des Punktes" required autocomplete="off">
@@ -323,6 +330,7 @@
                 <span x-show="e.gewerk" x-text="'Handwerker: ' + e.gewerk"></span>
                 <span x-show="e.massnahme" x-text="'Maßnahme: ' + e.massnahme"></span>
                 <span x-text="'Erfasst: ' + datumDE(e.datum)"></span>
+                <span x-show="e.ergaenztAm" x-text="'Mangel, ergänzt am: ' + datumDE(e.ergaenztAm)"></span>
                 <span x-show="e.erledigtAm" x-text="'Erledigt: ' + datumDE(e.erledigtAm)"></span>
               </p>
               <p class="bericht-beschreibung" x-text="e.beschreibung"></p>
@@ -330,6 +338,34 @@
           </article>
         </template>
         <p x-show="sichtbareEintraege.length === 0">Keine Einträge.</p>
+      </div>
+    </section>
+  </template>
+
+  <!-- ================= Neu ergänzte Mängel (über alle Protokolle) ================= -->
+  <template x-if="ansicht === 'ergaenzt'">
+    <section>
+      <p class="klein">Alle Punkte, bei denen „Mangel, ergänzt am“ ausgefüllt ist.</p>
+      <label x-show="ergaenzt.length">Auswahl
+        <select x-model="ergaenztWahl" data-test="ergaenzt-wahl">
+          <option value="alle">Alle Protokolle</option>
+          <template x-for="w in ergaenztAuswahl" :key="w.wert"><option :value="w.wert" x-text="w.text"></option></template>
+        </select>
+      </label>
+      <p x-show="!ergaenzt.length" class="leer">Noch keine ergänzten Mängel.<br>Tragen Sie im geöffneten Punkt bei <strong>„Mangel, ergänzt am“</strong> ein Datum ein.</p>
+      <template x-for="e in ergaenztSichtbar" :key="e.id">
+        <a class="karte" :href="'#/p/' + e.protokollId + '/e/' + e.id" data-test="ergaenzt-punkt">
+          <div class="karte-haupt">
+            <strong><span x-text="e.nrAnzeige"></span> <span x-text="e.titel"></span></strong>
+            <small x-show="e.ort" x-text="e.ort"></small>
+            <small x-text="'ergänzt am ' + datumDE(e.ergaenztAm) + ' · ' + e.protokollTitel"></small>
+          </div>
+          <span class="pille" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'" x-text="e.status === 'erledigt' ? 'erledigt' : 'offen'"></span>
+        </a>
+      </template>
+      <div class="aktionsleiste" x-show="ergaenztSichtbar.length">
+        <button @click="ergaenztExport('pdf')" :disabled="!!arbeitet" data-test="ergaenzt-pdf">Liste als PDF</button>
+        <button class="secondary outline" @click="ergaenztExport('excel')" :disabled="!!arbeitet" data-test="ergaenzt-excel">Liste als Excel</button>
       </div>
     </section>
   </template>

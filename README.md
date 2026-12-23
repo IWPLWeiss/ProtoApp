@@ -72,6 +72,8 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
   * ◀ auf einem Foto schiebt es nach vorne (das erste Foto erscheint im Bericht groß).
   * Bei **Ort** werden bereits verwendete Orte vorgeschlagen.
 * **Priorität** (sicherheitsrelevant / technisch notwendig / kosmetisch) per Knopf wählen, **zuständigen Handwerker** aus der Liste wählen (Elektriker, Sanitär/Heizung, Maler/Gipser, Natursteinleger, Parkettleger, Glaser, Türen, Flaschner, Abdichtung/Dachdecker, Sonstige) und die **Maßnahme** ankreuzen (Rückbau, Reparatur oder Fertigstellen – immer nur eins). Nochmal antippen hebt die Auswahl auf.
+* **Mangel, ergänzt am**: optionales Datum im Eintrag, z. B. für später nachgetragene Mängel. Erscheint auch in Bericht, PDF und Excel.
+* **Neu ergänzte Mängel** (Link unten auf der Startseite): eigene Liste aller Punkte mit diesem Datum, über alle Protokolle oder nur für ein Projekt/Protokoll, als PDF oder Excel. Die Excel-Liste ist ein Auszug und lässt sich nicht wieder einlesen. Im einzelnen Protokoll gibt es dafür auch den Filter „nur neu ergänzte Mängel“.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
 * **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort, nach Priorität, nach Handwerker. Daneben ein **Filter** (alle / nur offene / nur erledigte / nur sicherheitsrelevante) und ein **Handwerker-Filter** – z. B. für ein PDF nur mit den Punkten des Elektrikers.
 * **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Vergebene Nummern sind dann geschützt und lassen sich nicht neu vergeben. Haben mehrere Protokolle denselben Vorsatz und denselben Ort (z. B. eine Abnahme, nach Häusern aufgeteilt), bekommen neue Punkte die nächste freie Nummer über alle diese Protokolle.
@@ -101,7 +103,7 @@ Im Protokoll unten **Bericht** (Vorschau). Der Bericht verwendet die aktuelle So
 ### Excel (.xlsx) – Export und Import
 
 * **Exportieren:** Startseite → ganz unten **„Export / Import“** → **Alle Protokolle als Excel**. Oder im Protokoll unter „Weitere Funktionen“ → **Als Excel-Datei exportieren** (nur dieses Protokoll).
-  Jedes Protokoll wird ein Tabellenblatt: Kopfdaten oben, darunter eine Zeile pro Punkt mit Nr., Titel, Ort, Beschreibung, Status, Priorität, Handwerker, Maßnahme, Datum und bis zu 3 Fotos. Status, Priorität, Handwerker und Maßnahme sind in Excel als Auswahllisten hinterlegt.
+  Jedes Protokoll wird ein Tabellenblatt: Kopfdaten oben, darunter eine Zeile pro Punkt mit Nr., Titel, Ort, Beschreibung, Status, Priorität, Handwerker, Maßnahme, Datum, „Mangel, ergänzt am“ und bis zu 3 Fotos. Status, Priorität, Handwerker und Maßnahme sind in Excel als Auswahllisten hinterlegt.
 * **Importieren:** „Export / Import“ → **Datei auswählen** → die .xlsx-Datei. Fotos, Status und Datum werden übernommen. Ein Protokoll, das schon in der App ist, wird durch den Stand aus der Datei ersetzt (Erkennung über die Zeile „Kennung“ – bitte nicht löschen); alle anderen Protokolle bleiben unverändert.
 * Sie können die Datei am Mac in Excel oder Numbers bearbeiten (z. B. Texte korrigieren, Punkte ergänzen, Status auf „erledigt“ setzen) und wieder einlesen. Neue Zeilen bekommen automatisch eine Kennung.
 * **Eigene Listen:** Auch selbst angelegte Excel-Tabellen lassen sich einlesen: Kopfzeile mit „Nr.“ in Spalte A und „Titel“, optional „Ort“, „Beschreibung“, „Status“ (offen/erledigt). Jedes Tabellenblatt wird ein Protokoll.
@@ -119,7 +121,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v11';` hochzählen (`'v12'`, `'v13'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
+1. In `sw.js` die Zeile `const VERSION = 'v12';` hochzählen (`'v13'`, `'v14'` …) und in `app.js` die Zeile `const APP_VERSION` auf denselben Wert setzen.
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv (Versionsnummer unten auf der Startseite). Ihre Daten bleiben erhalten.
 
