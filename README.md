@@ -73,6 +73,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 * **Priorität** (sicherheitsrelevant / technisch notwendig / kosmetisch) per Knopf wählen, **zuständigen Handwerker** aus der Liste wählen (Elektriker, Sanitär/Heizung, Maler/Gipser, Natursteinleger, Parkettleger, Glaser, Türen, Flaschner, Abdichtung/Dachdecker, Sonstige) und die **Maßnahme** ankreuzen (Rückbau, Reparatur oder Fertigstellen – immer nur eins). Nochmal antippen hebt die Auswahl auf.
 * In der Liste: auf **offen/erledigt** tippen schaltet den Status um. Auf den Eintrag tippen zum Bearbeiten oder Löschen.
 * **Sortierung:** manuell (mit ▲ ▼), nach Nummer, offene zuerst, neueste zuerst, nach Ort, nach Priorität, nach Handwerker. Daneben ein **Filter** (alle / nur offene / nur erledigte / nur sicherheitsrelevante) und ein **Handwerker-Filter** – z. B. für ein PDF nur mit den Punkten des Elektrikers.
+* **Nummern-Vorsatz** (Protokoll bearbeiten, optional): Mit „2.“ erscheinen die Punkte überall als 2.1, 2.2, 2.3 … – passend zu einem fremden Protokoll, z. B. vom Sachverständigen. Gilt nur für dieses Protokoll.
 * **Weitere Funktionen** (unter der Liste): Protokoll bearbeiten oder löschen, Nummern neu vergeben (in der angezeigten Reihenfolge), nur dieses Protokoll exportieren.
 
 ### Keine Daten verlieren
@@ -86,7 +87,7 @@ Beim ersten Foto fragt das iPhone nach der **Kamera-Erlaubnis** – bitte erlaub
 
 * Ab **100 Einträgen oder 200 Fotos** erscheint im Protokoll der Hinweis **NEUES PROTOKOLL ERSTELLEN EMPFOHLEN**.
 * Ab **150 Einträgen oder 300 Fotos** ist das Protokoll **voll**: Neue Einträge sind gesperrt, alle vorhandenen bleiben vollständig erhalten. So bleiben Liste, PDF und Excel auch auf dem iPhone zuverlässig (getestet: 150 Einträge mit 300 Fotos → PDF ca. 20 MB, Excel ca. 40 MB).
-* Mit **„Neues Protokoll mit den offenen Punkten“** entsteht ein Folgeprotokoll, das die offenen Punkte samt Fotos übernimmt und neu nummeriert. Das alte Protokoll bleibt unverändert.
+* Mit **„Neues Protokoll mit den offenen Punkten“** entsteht ein Folgeprotokoll, das die offenen Punkte samt Fotos übernimmt und neu nummeriert (mit Nummern-Vorsatz bleiben die Nummern erhalten). Das alte Protokoll bleibt unverändert.
 * Für Liste und Berichtsansicht nutzt die App kleine Vorschaubilder; PDF und Excel verwenden verkleinerte Fotos (PDF 1000 px, Excel 1200 px). Die Originalfotos (1600 px) bleiben in der App und in der JSON-Komplett-Sicherung.
 
 ### Bericht / PDF
@@ -117,7 +118,7 @@ Unter „Export / Import“ → „Komplett-Sicherung (JSON)“. Verlustfreie Si
 
 Wenn Sie Dateien ändern (z. B. Farben in `style.css`):
 
-1. In `sw.js` die Zeile `const VERSION = 'v7';` hochzählen (`'v8'`, `'v9'` …).
+1. In `sw.js` die Zeile `const VERSION = 'v8';` hochzählen (`'v9'`, `'v10'` …).
 2. Die geänderten Dateien wie in Teil 1, Schritt 4–6 hochladen (gleichnamige Dateien werden ersetzt).
 3. Auf dem iPhone die App mit Internet öffnen, schließen und erneut öffnen – dann ist die neue Fassung aktiv. Ihre Daten bleiben erhalten.
 

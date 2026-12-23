@@ -16,6 +16,14 @@ function ausListe(wert, liste, ersatz) {
   return treffer || ersatz || '';
 }
 
+/* Vorsatz für die Nummern eines Protokolls, z. B. „2.“ für 2.1, 2.2 … wie im Protokoll eines Sachverständigen.
+   Gespeichert bleibt nr eine Zahl (Sortierung: 2.9 vor 2.10), der Vorsatz gilt für das ganze Protokoll. */
+function vorsatzNormal(v) {
+  const t = String(v || '').trim();
+  return /\d$/.test(t) ? t + '.' : t;
+}
+function nrText(nr, p) { return ((p && p.nrVorsatz) || '') + nr; }
+
 const geladeneSkripte = {};
 function ladeSkript(src) {
   if (!geladeneSkripte[src]) {
@@ -131,7 +139,7 @@ async function protokollAlsPdf(p, eintraege, zusatz) {
     const tx = fotos.length ? RAND + FOTO_B + ABSTAND : RAND;
     const tb = 210 - RAND - tx;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
-    const tZeilen = doc.splitTextToSize(`${e.nr}. ${e.titel || ''}`, tb);
+    const tZeilen = doc.splitTextToSize(`${nrText(e.nr, p)}${p.nrVorsatz ? '' : '.'} ${e.titel || ''}`, tb);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
     const meta = [e.ort ? 'Ort: ' + e.ort : '', e.gewerk ? 'Handwerker: ' + e.gewerk : '', e.massnahme ? 'Maßnahme: ' + e.massnahme : '',
       'Erfasst: ' + datumDE(e.datum), e.erledigtAm ? 'Erledigt: ' + datumDE(e.erledigtAm) : '']
@@ -265,6 +273,7 @@ async function protokolleAlsExcel(liste) {
     ws.getColumn(14).hidden = true;
 
     const kopf = [['Titel', p.titel || ''], ['Datum', alsExcelDatum(p.datum, false)], ['Ort / Projekt', p.ort || ''], ['Kennung', p.uid || '']];
+    if (p.nrVorsatz) kopf.push(['Nummern-Vorsatz', p.nrVorsatz]);
     kopf.forEach(([k, v], i) => {
       const r = ws.getRow(i + 1);
       r.getCell(1).value = k; r.getCell(1).font = { bold: true };
@@ -287,6 +296,7 @@ async function protokolleAlsExcel(liste) {
     // Auswahllisten in Excel (auch für neue Zeilen beim Bearbeiten am Mac)
     const liste = l => ({ type: 'list', allowBlank: true, formulae: ['"' + l.join(',') + '"'] });
     for (let z = KOPFZEILE + 1; z <= KOPFZEILE + Math.max(eintraege.length + 50, 100); z++) {
+      if (p.nrVorsatz) ws.getCell(z, 1).numFmt = '@'; // als Text, sonst wird aus 2.10 in Excel 2.1
       ws.getCell(z, 5).dataValidation = liste(['offen', 'erledigt']);
       ws.getCell(z, 6).dataValidation = liste(PRIORITAETEN);
       ws.getCell(z, 7).dataValidation = liste(GEWERKE);
@@ -296,9 +306,10 @@ async function protokolleAlsExcel(liste) {
     let zeile = KOPFZEILE + 1;
     for (const e of eintraege) {
       const r = ws.getRow(zeile);
-      r.values = [e.nr, e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
+      r.values = [p.nrVorsatz ? nrText(e.nr, p) : e.nr, e.titel || '', e.ort || '', e.beschreibung || '', e.status === 'erledigt' ? 'erledigt' : 'offen',
         e.prioritaet || '', e.gewerk || '', e.massnahme || '',
         alsExcelDatum(e.datum, true), alsExcelDatum(e.erledigtAm, false), null, null, null, e.uid || ''];
+      if (p.nrVorsatz) r.getCell(1).numFmt = '@';
       r.getCell(9).numFmt = 'dd.mm.yyyy hh:mm';
       r.getCell(10).numFmt = 'dd.mm.yyyy';
       for (let i = 1; i <= 13; i++) {
@@ -369,6 +380,7 @@ async function excelLesen(arrayBuffer) {
       (bilderJeZeile[zeile] = bilderJeZeile[zeile] || []).push({ spalte, blob: new Blob([media.buffer], { type: ext === 'png' ? 'image/png' : 'image/jpeg' }) });
     }
 
+    const nrVorsatz = vorsatzNormal(zellText(meta['nummern-vorsatz']));
     const eintraege = [];
     for (let n = kopfZeile + 1; n <= ws.rowCount; n++) {
       const r = ws.getRow(n);
@@ -376,7 +388,8 @@ async function excelLesen(arrayBuffer) {
       const titel = zellText(wert('titel')).trim();
       const beschreibung = zellText(wert('beschreibung')).trim();
       if (!titel && !beschreibung) continue;
-      const nr = parseInt(zellText(wert('nr')), 10);
+      const nrRoh = zellText(wert('nr')).trim();
+      const nr = parseInt(nrVorsatz && nrRoh.startsWith(nrVorsatz) ? nrRoh.slice(nrVorsatz.length) : nrRoh, 10);
       const fotos = (bilderJeZeile[n] || []).sort((a, b) => a.spalte - b.spalte).slice(0, 3).map(x => x.blob);
       eintraege.push({
         nr: Number.isFinite(nr) ? nr : eintraege.length + 1,
@@ -399,6 +412,7 @@ async function excelLesen(arrayBuffer) {
       datum: ausExcelDatum(meta['datum'], true) || heuteISO(),
       ort: zellText(meta['ort / projekt'] || meta['ort'] || meta['projekt']).trim(),
       uid: zellText(meta['kennung']).trim() || undefined,
+      ...(nrVorsatz ? { nrVorsatz } : {}),
       eintraege
     });
   }

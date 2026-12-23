@@ -29,7 +29,7 @@
     ansicht === 'liste' ? 'Protokolle' :
     ansicht === 'sicherung' ? 'Export / Import' :
     ansicht === 'protokollForm' ? (pform.id ? 'Protokoll bearbeiten' : 'Neues Protokoll') :
-    ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + form.nr : 'Neuer Eintrag') :
+    ansicht === 'eintrag' ? (form.id ? 'Eintrag Nr. ' + nrText(form.nr, aktuell) : 'Neuer Eintrag') :
     ansicht === 'bericht' ? 'Bericht' :
     (aktuell ? aktuell.titel : '')"></h1>
 </header>
@@ -75,6 +75,10 @@
       </label>
       <label>Ort / Projekt
         <input type="text" x-model="pform.ort" placeholder="z. B. Neubau Musterstraße 12" autocomplete="off">
+      </label>
+      <label>Nummern-Vorsatz (optional)
+        <input type="text" x-model="pform.nrVorsatz" placeholder="z. B. 2." autocomplete="off" data-test="vorsatz">
+        <small>Mit „2.“ heißen die Punkte 2.1, 2.2, 2.3 … – passend zur Nummerierung eines fremden Protokolls.</small>
       </label>
       <div class="aktionsleiste">
         <button type="submit">Speichern</button>
@@ -140,7 +144,7 @@
               <div class="vorschau vorschau-leer">kein Foto</div>
             </template>
             <div class="eintrag-text">
-              <strong><span class="nr" x-text="e.nr"></span> <span x-text="e.titel"></span></strong>
+              <strong><span class="nr" x-text="nrText(e.nr, aktuell)"></span> <span x-text="e.titel"></span></strong>
               <small x-show="e.ort" x-text="e.ort"></small>
               <span class="etiketten" x-show="e.prioritaet || e.gewerk || e.massnahme">
                 <span class="etikett" :class="e.prioritaet === 'sicherheitsrelevant' && 'etikett-sicherheit'" x-show="e.prioritaet" x-text="e.prioritaet"></span>
@@ -181,7 +185,7 @@
   <template x-if="ansicht === 'eintrag'">
     <form @submit.prevent="eintragSpeichern()" class="eintrag-form">
       <div class="nr-zeile">
-        <label class="nr-feld">Nr.
+        <label class="nr-feld"><span x-text="'Nr. ' + (aktuell?.nrVorsatz || '')"></span>
           <input type="number" inputmode="numeric" min="1" x-model.number="form.nr">
         </label>
         <div class="status-wahl" aria-label="Status">
@@ -293,7 +297,7 @@
               <template x-for="u in (fotoUrls[e.id] || [])" :key="u"><img :src="u" alt="" loading="lazy" decoding="async"></template>
             </div>
             <div class="bericht-text">
-              <h2><span x-text="e.nr + '.'"></span> <span x-text="e.titel"></span></h2>
+              <h2><span x-text="nrText(e.nr, aktuell) + (aktuell?.nrVorsatz ? '' : '.')"></span> <span x-text="e.titel"></span></h2>
               <p class="bericht-meta">
                 <span class="bericht-status" :class="e.status === 'erledigt' ? 'pille-erledigt' : 'pille-offen'" x-text="e.status === 'erledigt' ? 'erledigt' : 'offen'"></span>
                 <span x-show="e.prioritaet" :class="e.prioritaet === 'sicherheitsrelevant' && 'text-rot'" x-text="'Priorität: ' + e.prioritaet"></span>
