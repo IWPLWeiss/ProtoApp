@@ -1,6 +1,6 @@
 /* Service Worker: hält alle App-Dateien offline vor.
    Nach jeder Änderung an den App-Dateien VERSION erhöhen, damit die Geräte die neue Fassung laden. */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CACHE = 'baustellen-protokoll-' + VERSION;
 const DATEIEN = [
   './',
@@ -20,7 +20,10 @@ const DATEIEN = [
 ];
 
 self.addEventListener('install', ev => {
-  ev.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+  // cache: 'reload' holt die Dateien wirklich vom Server. Ohne das kämen sie bis zu 10 Minuten lang aus dem
+  // Browser-Zwischenspeicher (GitHub Pages: max-age=600), und die alte Fassung landete dauerhaft im neuen Cache.
+  const frisch = DATEIEN.map(d => new Request(d, { cache: 'reload' }));
+  ev.waitUntil(caches.open(CACHE).then(c => c.addAll(frisch)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', ev => {
