@@ -79,7 +79,7 @@
       </label>
       <label>Nummern-Vorsatz (optional)
         <input type="text" x-model="pform.nrVorsatz" placeholder="z. B. 2." autocomplete="off" data-test="vorsatz">
-        <small>Mit „2.“ heißen die Punkte 2.1, 2.2, 2.3 … – passend zur Nummerierung eines fremden Protokolls.</small>
+        <small>Mit „2.“ heißen die Punkte 2.1, 2.2, 2.3 … – passend zur Nummerierung eines fremden Protokolls. Vergebene Nummern sind dann geschützt.</small>
       </label>
       <div class="aktionsleiste">
         <button type="submit">Speichern</button>
@@ -174,7 +174,7 @@
         <summary>Weitere Funktionen</summary>
         <button class="secondary outline" @click="gehe('#/p/' + aktuell.id + '/bearbeiten')">Protokoll bearbeiten / löschen</button>
         <button class="secondary outline" @click="folgeprotokoll(true)">Folgeprotokoll mit offenen Punkten anlegen</button>
-        <button class="secondary outline" @click="neuNummerieren()" :disabled="!eintraege.length">Nummern neu vergeben</button>
+        <button x-show="!aktuell.nrVorsatz" class="secondary outline" @click="neuNummerieren()" :disabled="!eintraege.length">Nummern neu vergeben</button>
         <button class="secondary outline" @click="exportStarten('pdf', true)">Als PDF teilen</button>
         <button class="secondary outline" @click="exportStarten('excel', true)">Als Excel-Datei exportieren</button>
         <button class="secondary outline" @click="exportStarten('json', true)">Als Sicherung (JSON) exportieren</button>
@@ -187,7 +187,7 @@
     <form @submit.prevent="eintragSpeichern()" class="eintrag-form">
       <div class="nr-zeile">
         <label class="nr-feld"><span x-text="'Nr. ' + (aktuell?.nrVorsatz || '')"></span>
-          <input type="number" inputmode="numeric" min="1" x-model.number="form.nr">
+          <input type="number" inputmode="numeric" min="1" x-model.number="form.nr" :readonly="!!(form.id && aktuell?.nrVorsatz)" data-test="nr">
         </label>
         <div class="status-wahl" aria-label="Status">
           <button type="button" :class="form.status === 'offen' ? 'aktiv-offen' : 'outline secondary'" @click="form.status = 'offen'">offen</button>
