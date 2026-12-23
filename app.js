@@ -150,6 +150,8 @@ document.addEventListener('alpine:init', () => {
     neueFassung: false,
     umbenennen: null,         // { id, titel } während ein Titel über den Stift geändert wird
     APP_VERSION,
+    ergaenzt: [],             // Punkte mit „Mangel, ergänzt am“ aus allen Protokollen (ohne Fotos)
+    ergaenztWahl: 'alle',     // 'alle', 'ort:…' oder 'p:<Protokoll-ID>'
     GRENZE_MAX_EINTRAEGE, GRENZE_MAX_FOTOS,
     arbeitet: '',             // Text während Export/Import läuft
     MAX_FOTOS,
@@ -194,7 +196,7 @@ document.addEventListener('alpine:init', () => {
       });
     },
     fassungUebernehmen() {
-      const ruhig = ['liste', 'protokoll', 'bericht'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt && !this.umbenennen;
+      const ruhig = ['liste', 'protokoll', 'bericht', 'ergaenzt'].includes(this.ansicht) && !this.formAktiv && !this.speichert && !this.arbeitet && !this.datei && !this.laedt && !this.umbenennen;
       if (this.neueFassung && ruhig) { this.neueFassung = false; location.reload(); }
     },
     async speicherPruefen() {
@@ -222,6 +224,10 @@ document.addEventListener('alpine:init', () => {
         if (this.umbenennen) await this.umbenennenSpeichern(true);
         if (teile.length === 0) { await this.ladeProtokolle(); this.ansicht = 'liste'; return; }
         if (teile[0] === 'neu') { this.neuesProtokollForm(); return; }
+        if (teile[0] === 'ergaenzt') {
+          this.ladeErgaenzte(await db.protokolle.toArray(), await db.eintraege.toArray());
+          this.ansicht = 'ergaenzt'; return;
+        }
         if (teile[0] === 'sicherung') { this.ansicht = 'sicherung'; return; }
         if (teile[0] === 'p') {
           const pid = Number(teile[1]);
@@ -259,6 +265,63 @@ document.addEventListener('alpine:init', () => {
       }
       liste.sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || b.id - a.id);
       this.protokolle = liste;
+      this.ladeErgaenzte(liste, alle);
+    },
+    /* Neu ergänzte Mängel aller Protokolle, geordnet nach Ort/Projekt und Nummer.
+       Steht ein Punkt auch in einem Folgeprotokoll, zählt nur der neueste Stand. */
+    ladeErgaenzte(protokolle, eintraege) {
+      const nachId = new Map(protokolle.map(p => [p.id, p]));
+      const punkte = new Map();
+      for (const e of eintraege) {
+        const p = nachId.get(e.protokollId);
+        if (!p) continue;
+        const ort = (p.ort || '').trim();
+        const schluessel = p.nrVorsatz ? JSON.stringify([ort.toLowerCase(), p.nrVorsatz, e.nr]) : (e.quelleUid || e.uid);
+        const vorher = punkte.get(schluessel);
+        if (vorher && vorher.p.id > p.id) continue;
+        punkte.set(schluessel, { e, p, ort });
+      }
+      this.ergaenzt = [...punkte.values()].filter(x => x.e.ergaenztAm).map(({ e, p, ort }) => ({
+        id: e.id, protokollId: p.id, protokollTitel: p.titel, projekt: ort, nr: e.nr, nrAnzeige: p.nrVorsatz ? nrText(e.nr, p) : e.nr + '.',
+        titel: e.titel, ort: e.ort || '', status: e.status, ergaenztAm: e.ergaenztAm
+      })).sort((a, b) => a.projekt.localeCompare(b.projekt, 'de') || a.nr - b.nr || a.protokollId - b.protokollId);
+      if (this.ergaenztWahl !== 'alle' && !this.ergaenztAuswahl.some(w => w.wert === this.ergaenztWahl)) this.ergaenztWahl = 'alle';
+    },
+    get ergaenztAuswahl() {
+      const orte = [...new Set(this.ergaenzt.map(e => e.projekt).filter(Boolean))];
+      const einzeln = new Map(this.ergaenzt.map(e => [e.protokollId, e.protokollTitel]));
+      return [
+        ...orte.map(o => ({ wert: 'ort:' + o, text: 'Ort / Projekt: ' + o })),
+        ...[...einzeln].map(([id, titel]) => ({ wert: 'p:' + id, text: 'Nur ' + titel }))
+      ];
+    },
+    get ergaenztSichtbar() {
+      const w = this.ergaenztWahl;
+      return this.ergaenzt.filter(e => w === 'alle' || w === 'ort:' + e.projekt || w === 'p:' + e.protokollId);
+    },
+    async ergaenztExport(art) {
+      if (this.arbeitet || !this.ergaenztSichtbar.length) return;
+      this.dateiSchliessen();
+      this.arbeitet = art === 'pdf' ? 'PDF wird erstellt …' : 'Excel-Datei wird erstellt …';
+      try {
+        const eintraege = [];
+        for (const { id, nrAnzeige, protokollTitel } of this.ergaenztSichtbar) {
+          const e = await db.eintraege.get(id);
+          if (e) eintraege.push({ ...e, fotos: e.fotos || [], nrAnzeige, protokollTitel });
+        }
+        const w = this.ergaenztWahl;
+        const p = {
+          titel: 'Neu ergänzte Mängel' + (w.startsWith('p:') ? ' – ' + eintraege[0].protokollTitel : ''),
+          datum: heuteISO(), ort: [...new Set(this.ergaenztSichtbar.map(e => e.projekt).filter(Boolean))].join('; '), auszug: true
+        };
+        const blob = art === 'pdf' ? await protokollAlsPdf(p, eintraege, '') : await protokolleAlsExcel([{ p, eintraege }]);
+        this.dateiBereitstellen(blob, `neu-ergaenzte-maengel-${heuteISO()}.${art === 'pdf' ? 'pdf' : 'xlsx'}`, `${eintraege.length} Punkte, ${eintraege.reduce((s, e) => s + e.fotos.length, 0)} Fotos`);
+      } catch (e) {
+        console.error(e);
+        this.toast('Export fehlgeschlagen: ' + e.message);
+      } finally {
+        this.arbeitet = '';
+      }
     },
     neuesProtokollForm() {
       this.aktuell = null;
@@ -387,7 +450,7 @@ document.addEventListener('alpine:init', () => {
             if (!e) continue;
             k++;
             const { id, uid, protokollId, ...rest } = e;
-            await db.eintraege.add({ ...rest, uid: neueUid(), protokollId: neueId, nr: alt.nrVorsatz ? o.nr : k, sort: k, ausProtokoll: alt.titel });
+            await db.eintraege.add({ ...rest, uid: neueUid(), quelleUid: o.quelleUid || e.quelleUid || uid, protokollId: neueId, nr: alt.nrVorsatz ? o.nr : k, sort: k, ausProtokoll: alt.titel });
           }
         });
         this.toast('Neues Protokoll angelegt.');
@@ -421,6 +484,7 @@ document.addEventListener('alpine:init', () => {
       if (this.filter === 'offen') l = l.filter(e => e.status !== 'erledigt');
       if (this.filter === 'erledigt') l = l.filter(e => e.status === 'erledigt');
       if (this.filter === 'sicherheit') l = l.filter(e => e.prioritaet === 'sicherheitsrelevant');
+      if (this.filter === 'ergaenzt') l = l.filter(e => e.ergaenztAm);
       if (this.filterGewerk) l = l.filter(e => (e.gewerk || '') === this.filterGewerk);
       return this.sortiert(l);
     },
@@ -678,6 +742,7 @@ document.addEventListener('alpine:init', () => {
       if (this.filter === 'offen') t.push('nur offene Punkte');
       if (this.filter === 'erledigt') t.push('nur erledigte Punkte');
       if (this.filter === 'sicherheit') t.push('nur sicherheitsrelevante Punkte');
+      if (this.filter === 'ergaenzt') t.push('nur neu ergänzte Mängel');
       if (this.filterGewerk) t.push('Handwerker: ' + this.filterGewerk);
       return t.join(', ');
     },
