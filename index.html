@@ -276,6 +276,9 @@
       <label>Beschreibung
         <textarea x-model="form.beschreibung" rows="5" placeholder="Was ist zu tun? Wer? Bis wann?"></textarea>
       </label>
+      <label>Mangel, ergänzt am (optional)
+        <input type="date" x-model="form.ergaenztAm" data-test="ergaenzt">
+      </label>
 
       <small class="hinweis" x-text="'Erfasst: ' + datumZeitDE(form.datum) + (form.erledigtAm ? ' · erledigt am ' + datumDE(form.erledigtAm) : '')"></small>
 
@@ -323,6 +326,7 @@
                 <span x-show="e.gewerk" x-text="'Handwerker: ' + e.gewerk"></span>
                 <span x-show="e.massnahme" x-text="'Maßnahme: ' + e.massnahme"></span>
                 <span x-text="'Erfasst: ' + datumDE(e.datum)"></span>
+                <span x-show="e.ergaenztAm" x-text="'Mangel, ergänzt am: ' + datumDE(e.ergaenztAm)"></span>
                 <span x-show="e.erledigtAm" x-text="'Erledigt: ' + datumDE(e.erledigtAm)"></span>
               </p>
               <p class="bericht-beschreibung" x-text="e.beschreibung"></p>

@@ -1,7 +1,7 @@
 /* Baustellen-Protokoll – reine Browser-App, Daten lokal in IndexedDB (Dexie) */
 'use strict';
 
-const APP_VERSION = 'v11';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
+const APP_VERSION = 'v12';      // bei jeder Änderung zusammen mit VERSION in sw.js erhöhen
 const APP_KENNUNG = 'baustellen-protokoll';
 const EXPORT_VERSION = 1;
 const MAX_FOTOS = 3;
@@ -433,7 +433,7 @@ document.addEventListener('alpine:init', () => {
     },
     formFingerabdruck(f) {
       f = f || this.form;
-      return JSON.stringify([f.titel || '', f.ort || '', f.beschreibung || '', f.status, Number(f.nr) || 0, f.prioritaet || '', f.gewerk || '', f.massnahme || '', (f.fotos || []).map(x => x.url)]);
+      return JSON.stringify([f.titel || '', f.ort || '', f.beschreibung || '', f.status, Number(f.nr) || 0, f.prioritaet || '', f.gewerk || '', f.massnahme || '', f.ergaenztAm || '', (f.fotos || []).map(x => x.url)]);
     },
     get formGeaendert() { return this.formAktiv && this.formFingerabdruck() !== this.formStart; },
     /* Entwurf zurückholen, falls für genau dieses Formular einer existiert */
@@ -463,7 +463,7 @@ document.addEventListener('alpine:init', () => {
           schluessel: 'aktuell',
           protokollId: f.protokollId,
           eintragId: f.id || null,
-          daten: { nr: f.nr, titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, prioritaet: f.prioritaet || '', gewerk: f.gewerk || '', massnahme: f.massnahme || '', datum: f.datum, erledigtAm: f.erledigtAm || null },
+          daten: { nr: f.nr, titel: f.titel || '', ort: f.ort || '', beschreibung: f.beschreibung || '', status: f.status, prioritaet: f.prioritaet || '', gewerk: f.gewerk || '', massnahme: f.massnahme || '', ergaenztAm: f.ergaenztAm || '', datum: f.datum, erledigtAm: f.erledigtAm || null },
           fotos: f.fotos.map(x => blobSpeicher.get(x.url)).filter(Boolean),
           start: this.formStart,
           zeit: new Date().toISOString()
@@ -496,7 +496,7 @@ document.addEventListener('alpine:init', () => {
       const nr = (await this.nrImVerbund(this.aktuell)).max + 1;
       // Ort aus dem zuletzt angelegten Eintrag übernehmen
       const letzter = this.eintraege.reduce((m, e) => (!m || e.id > m.id ? e : m), null);
-      this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', datum: new Date().toISOString(), fotos: [] };
+      this.form = { id: null, protokollId: this.aktuell.id, nr, titel: '', ort: letzter ? (letzter.ort || '') : '', beschreibung: '', status: 'offen', prioritaet: '', gewerk: '', massnahme: '', ergaenztAm: '', datum: new Date().toISOString(), fotos: [] };
       this.formStart = this.formFingerabdruck();
       this.formAktiv = true;
       this.ansicht = 'eintrag';
@@ -570,6 +570,7 @@ document.addEventListener('alpine:init', () => {
         prioritaet: PRIORITAETEN.includes(f.prioritaet) ? f.prioritaet : '',
         gewerk: GEWERKE.includes(f.gewerk) ? f.gewerk : '',
         massnahme: MASSNAHMEN.includes(f.massnahme) ? f.massnahme : '',
+        ergaenztAm: f.ergaenztAm || '',   // Tag JJJJ-MM-TT oder leer
         nr: Number(f.nr) || 1,
         fotos, vorschauen,
         geaendert: new Date().toISOString()
